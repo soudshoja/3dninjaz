@@ -150,13 +150,24 @@ export function renderWhatsappTemplate(
   });
 }
 
-// Normalise a MY phone to Evolution digit form (country code, no +, no spaces).
-// "+60 11 2543 4730" → "601125434730"; "0125434730" → "60125434730".
+// Normalise a phone to Evolution digit form (country code, no +, no spaces).
+// Numbers are stored with their country code already (phone.ts
+// sanitizeToMsisdn), so only Malaysian shorthand gets "60" added:
+//   "+60 11 2543 4730" → "601125434730"   (already international)
+//   "0125434730"       → "60125434730"    (MY trunk zero)
+//   "125434730"        → "60125434730"    (MY mobile, no prefix)
+//   "6581234567"       → "6581234567"     (Singapore, left alone)
+//   "00447911123456"   → "447911123456"   (international 00 prefix)
+// The old rule added "60" to ANY number of 10 digits or fewer, which turned
+// valid 10-digit Singapore, Brunei and New Zealand numbers into non-existent
+// "60…" ones that WhatsApp rejects.
 export function normalizeMsisdn(raw: string | null | undefined): string | null {
   if (!raw) return null;
   let d = raw.replace(/\D/g, "");
   if (!d) return null;
-  if (d.startsWith("0")) d = "60" + d.slice(1);
-  if (!d.startsWith("60") && d.length <= 10) d = "60" + d;
-  return d.length >= 10 ? d : null;
+  if (d.startsWith("00")) d = d.slice(2);
+  else if (d.startsWith("0")) d = "60" + d.slice(1);
+  else if (/^1\d{8,9}$/.test(d)) d = "60" + d;
+  // E.164 allows at most 15 digits; below 8 is never a real mobile number.
+  return d.length >= 8 && d.length <= 15 ? d : null;
 }
