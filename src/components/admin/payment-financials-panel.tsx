@@ -25,7 +25,7 @@ function statusColor(status: string): string {
 function fmtDate(d: string | Date | null): string {
   if (!d) return "—";
   try {
-    return new Date(d).toLocaleString("en-MY");
+    return new Date(d).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" });
   } catch {
     return "—";
   }

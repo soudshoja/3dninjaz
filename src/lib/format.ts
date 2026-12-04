@@ -5,6 +5,22 @@
  * accept both strings and numbers so callers don't have to pre-convert.
  */
 
+/** The store's time zone. The server runs on UTC, so any date shown to people
+ *  must be formatted with this zone, never with the server's local time. */
+export const STORE_TZ = "Asia/Kuala_Lumpur";
+
+/** Calendar day / month / year of a moment, as seen in Malaysia. */
+export function storeDateParts(d: Date): { year: number; month: number; day: number } {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: STORE_TZ,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(d);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value);
+  return { year: get("year"), month: get("month"), day: get("day") };
+}
+
 export function formatMYR(price: string | number): string {
   const n = typeof price === "string" ? parseFloat(price) : price;
   if (!Number.isFinite(n)) return "RM 0.00";

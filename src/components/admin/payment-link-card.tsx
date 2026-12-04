@@ -111,7 +111,7 @@ export function PaymentLinkCard({
               {active.url}
             </code>
             <p className="mt-2 text-xs text-slate-500">
-              Expires {active.expiresAt.toLocaleString("en-MY")}
+              Expires {active.expiresAt.toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -191,8 +191,8 @@ export function PaymentLinkCard({
                 <span className="font-mono break-words">{l.token.slice(0, 12)}...</span>
                 <span className="text-slate-500">
                   {l.usedAt
-                    ? `paid ${l.usedAt.toLocaleDateString("en-MY")}`
-                    : `expired ${l.expiresAt.toLocaleDateString("en-MY")}`}
+                    ? `paid ${l.usedAt.toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}`
+                    : `expired ${l.expiresAt.toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}`}
                 </span>
               </li>
             ))}

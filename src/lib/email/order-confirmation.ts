@@ -123,7 +123,7 @@ export function renderOrderConfirmationHtml(order: OrderWithItems): string {
       </tr>
       <tr>
         <td style="padding:8px 0;color:#666;">Placed</td>
-        <td style="padding:8px 0;text-align:right;">${escapeHtml(new Date(order.createdAt).toLocaleString("en-MY"))}</td>
+        <td style="padding:8px 0;text-align:right;">${escapeHtml(new Date(order.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" }))}</td>
       </tr>
       ${order.paypalCaptureId ? `
       <tr>
@@ -185,7 +185,7 @@ export function renderOrderConfirmationText(order: OrderWithItems): string {
   lines.push("");
   lines.push(`Thanks for your order. Payment confirmed.`);
   lines.push("");
-  lines.push(`Placed: ${new Date(order.createdAt).toLocaleString("en-MY")}`);
+  lines.push(`Placed: ${new Date(order.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}`);
   if (order.paypalCaptureId) {
     lines.push(`Payment reference: ${order.paypalCaptureId}`);
   }
@@ -357,7 +357,7 @@ export async function sendOrderConfirmationEmail(
       <p style="margin:4px 0;"><strong>Customer:</strong> ${escapeHtml(row.shippingName)} (${escapeHtml(row.customerEmail)})</p>
       <p style="margin:4px 0;"><strong>Phone:</strong> ${escapeHtml(row.shippingPhone)}</p>
       <p style="margin:4px 0;"><strong>Total:</strong> ${formatMYRServer(row.totalAmount)} ${escapeHtml(row.currency)}</p>
-      <p style="margin:4px 0;"><strong>Placed:</strong> ${escapeHtml(new Date(row.createdAt).toLocaleString("en-MY"))}</p>
+      <p style="margin:4px 0;"><strong>Placed:</strong> ${escapeHtml(new Date(row.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" }))}</p>
       <h3 style="margin:16px 0 4px;">Items</h3>
       <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-collapse:collapse;">${renderItemsTableFragment(row)}</table>
       <h3 style="margin:16px 0 4px;">Ship to</h3>

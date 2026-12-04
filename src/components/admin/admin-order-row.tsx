@@ -88,7 +88,7 @@ export function AdminOrderRow({
         </p>
       </td>
       <td className="p-3 text-sm whitespace-nowrap">
-        {new Date(order.createdAt).toLocaleDateString("en-MY")}
+        {new Date(order.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
       </td>
       <td className="p-3 text-sm whitespace-nowrap">{order.itemCount}</td>
       <td className="p-3 whitespace-nowrap font-bold">{formatMYR(order.totalAmount)}</td>
@@ -218,7 +218,7 @@ export function AdminOrderCard({
 
         {/* Date · items · total */}
         <p className="text-xs text-slate-600">
-          {new Date(order.createdAt).toLocaleDateString("en-MY")}
+          {new Date(order.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
           {" · "}
           {order.itemCount} {order.itemCount === 1 ? "item" : "items"}
           {" · "}

@@ -527,7 +527,7 @@ function formatRelative(date: Date): string {
   if (mins < 60) return `${mins} min${mins !== 1 ? "s" : ""} ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs} hour${hrs !== 1 ? "s" : ""} ago`;
-  return date.toLocaleDateString();
+  return date.toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" });
 }
 
 function formatEta(minMinutes: number | null, maxMinutes: number | null): string {

@@ -97,7 +97,7 @@ export default async function AdminEmailTemplatesPage() {
                       {r.subject}
                     </td>
                     <td className="p-3 text-xs whitespace-nowrap">
-                      {new Date(r.updatedAt).toLocaleString("en-MY")}
+                      {new Date(r.updatedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                     </td>
                     <td className="p-3 text-right">
                       <Link

@@ -133,7 +133,7 @@ export function ProofPendingState({
           <div className="min-w-0">
             <p className="text-xs text-slate-500 leading-tight">
               Submitted{" "}
-              {new Date(latestProof.createdAt).toLocaleString("en-MY", {
+              {new Date(latestProof.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
                 dateStyle: "medium",
                 timeStyle: "short",
               })}

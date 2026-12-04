@@ -96,7 +96,7 @@ export function OrderRequestsList({
                 {STATUS_LABEL[r.status]}
               </span>
               <span className="text-xs text-slate-500 ml-auto">
-                {new Date(r.createdAt).toLocaleString("en-MY")}
+                {new Date(r.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
               </span>
             </div>
 
@@ -112,7 +112,7 @@ export function OrderRequestsList({
                 }}
               >
                 Ship your item back by:{" "}
-                {addDays(new Date(r.approvedAt), 3).toLocaleDateString("en-MY", {
+                {addDays(new Date(r.approvedAt), 3).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
                   day: "numeric",
                   month: "short",
                   year: "numeric",
@@ -151,7 +151,7 @@ export function OrderRequestsList({
                 <span className="font-mono">{r.returnTrackingNumber}</span>
                 {r.shippedAt ? (
                   <span className="text-slate-500 ml-1">
-                    ({new Date(r.shippedAt).toLocaleDateString("en-MY")})
+                    ({new Date(r.shippedAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })})
                   </span>
                 ) : null}
               </p>

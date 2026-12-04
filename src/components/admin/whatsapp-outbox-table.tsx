@@ -39,7 +39,7 @@ const HEADERS = [
 ];
 
 function fmt(iso: string): string {
-  return iso ? new Date(iso).toLocaleString("en-MY") : "-";
+  return iso ? new Date(iso).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" }) : "-";
 }
 
 export function WhatsappOutboxTable({ rows }: { rows: OutboxListRow[] }) {

@@ -179,7 +179,7 @@ export function InvoiceDocument({
 
         <View style={styles.row}>
           <Text style={styles.label}>Order placed</Text>
-          <Text>{new Date(order.createdAt).toLocaleDateString("en-MY")}</Text>
+          <Text>{new Date(order.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}</Text>
         </View>
         <View style={styles.row}>
           <Text style={styles.label}>Status</Text>

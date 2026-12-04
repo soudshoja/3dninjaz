@@ -469,7 +469,7 @@ export async function sendReturnApprovedEmail(opts: {
   try {
     const orderLink = publicUrl(`/orders/${opts.orderId}`);
     const shipByDate = approvedAt
-      ? addDays(approvedAt, 3).toLocaleDateString("en-MY", {
+      ? addDays(approvedAt, 3).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
           weekday: "long",
           day: "numeric",
           month: "long",
