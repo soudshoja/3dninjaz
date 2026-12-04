@@ -22,7 +22,7 @@ type Props = {
 };
 
 export function DraftRestoredBanner({ savedAt, onRestore, onDiscard }: Props) {
-  const stamp = new Date(savedAt).toLocaleString();
+  const stamp = new Date(savedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" });
 
   return (
     <div

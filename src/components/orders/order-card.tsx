@@ -58,7 +58,7 @@ export function OrderCard({ order }: { order: OrderListItem }) {
             <OrderStatusBadge status={order.status} />
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            {new Date(order.createdAt).toLocaleDateString("en-MY")}
+            {new Date(order.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             {" · "}
             {itemCount} {itemCount === 1 ? "item" : "items"}
           </p>

@@ -128,7 +128,7 @@ export default async function AdminMeshyPage() {
                     </TableCell>
                     <TableCell>
                       <Link href={`/admin/meshy/${row.id}`} className="block">
-                        {new Date(row.createdAt).toLocaleDateString("en-MY", {
+                        {new Date(row.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
                           year: "numeric",
                           month: "short",
                           day: "numeric",

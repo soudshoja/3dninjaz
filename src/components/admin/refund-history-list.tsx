@@ -31,7 +31,7 @@ export function RefundHistoryList({ detail }: { detail: PaymentDetail }) {
         <li className="py-2 flex items-center justify-between text-xs text-slate-500">
           <span>Last PayPal sync</span>
           <span>
-            {new Date(detail.cachedSettleDate).toLocaleString("en-MY")}
+            {new Date(detail.cachedSettleDate).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
           </span>
         </li>
       ) : null}

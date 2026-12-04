@@ -53,7 +53,7 @@ export function AdminMeshyRevisionHistory({
             <p className="text-sm font-semibold" style={{ color: BRAND.ink }}>
               Revision {rev.revisionNumber} · {ENDPOINT_LABEL[rev.endpointUsed] ?? rev.endpointUsed}
               {" · "}
-              {new Date(rev.createdAt).toLocaleDateString("en-MY", {
+              {new Date(rev.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
                 year: "numeric",
                 month: "short",
                 day: "numeric",

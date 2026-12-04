@@ -107,7 +107,7 @@ export default async function AdminReconListPage() {
                         {r.driftCount}
                       </td>
                       <td className="p-3 whitespace-nowrap text-xs text-slate-700">
-                        {new Date(r.ranAt).toLocaleString("en-MY")}
+                        {new Date(r.ranAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                       </td>
                     </tr>
                   ))}
@@ -160,7 +160,7 @@ export default async function AdminReconListPage() {
 
                   {/* Ran at */}
                   <p className="text-xs text-slate-500">
-                    {new Date(r.ranAt).toLocaleString("en-MY")}
+                    {new Date(r.ranAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                   </p>
 
                   {/* View button */}
