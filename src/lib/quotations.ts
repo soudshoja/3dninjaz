@@ -8,6 +8,7 @@
  */
 
 import type { Quotation, QuotationItem } from "@/lib/db/schema";
+import { storeDateParts } from "@/lib/format";
 
 /** A quotation with its lines, as hydrated by getQuotation(). */
 export type QuotationWithItems = Quotation & { items: QuotationItem[] };
@@ -97,9 +98,9 @@ export function formatQuoteMoney(value: string | number): string {
 export function formatQuoteDate(value: string | Date | null | undefined): string {
   if (!value) return "";
   if (value instanceof Date) {
-    const d = String(value.getDate()).padStart(2, "0");
-    const m = String(value.getMonth() + 1).padStart(2, "0");
-    return `${d}/${m}/${value.getFullYear()}`;
+    // Malaysia calendar day (the server runs on UTC).
+    const { year, month, day } = storeDateParts(value);
+    return `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`;
   }
   const parts = value.slice(0, 10).split("-");
   if (parts.length !== 3) return value;

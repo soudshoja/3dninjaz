@@ -522,7 +522,7 @@ export default async function PaymentLinkPage({
             />
 
             <p className="text-center text-xs text-slate-500">
-              Link expires {view.link.expiresAt.toLocaleString("en-MY")}.
+              Link expires {view.link.expiresAt.toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}.
             </p>
           </section>
         )}

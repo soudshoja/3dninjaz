@@ -100,7 +100,7 @@ export default async function AdminUsersPage() {
                         </p>
                       </td>
                       <td className="p-3 text-sm whitespace-nowrap">
-                        {new Date(u.createdAt).toLocaleDateString("en-MY")}
+                        {new Date(u.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                       </td>
                       <td className="p-3 text-sm">{u.orderCount}</td>
                       <td className="p-3 text-sm whitespace-nowrap">

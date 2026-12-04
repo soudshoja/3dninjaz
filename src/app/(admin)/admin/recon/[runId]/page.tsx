@@ -76,7 +76,7 @@ export default async function AdminReconDetailPage({
           <p className="mt-1 text-slate-600">
             Status: <strong>{row.status}</strong> · Drift: {row.driftCount} ·
             PayPal: {row.totalPaypalTxns} · Local: {row.totalLocalTxns} · Ran{" "}
-            {new Date(row.ranAt).toLocaleString("en-MY")}
+            {new Date(row.ranAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
           </p>
           {row.errorMessage ? (
             <p className="mt-2 rounded-md border border-red-300 bg-red-50 p-3 text-sm text-red-800">

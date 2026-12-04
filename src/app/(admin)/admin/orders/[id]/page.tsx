@@ -297,7 +297,7 @@ export default async function AdminOrderDetailPage({
               {formatOrderNumber(row.id)}
             </h1>
             <p className="text-sm mt-1" style={{ color: "#ffffff99" }}>
-              Placed {new Date(row.createdAt).toLocaleString("en-MY")}
+              Placed {new Date(row.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
             <p
               className="text-xs font-mono mt-1 break-words"

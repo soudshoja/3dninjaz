@@ -125,7 +125,7 @@ export default async function AdminUserDetailPage({
               {/* Registered / last order */}
               <p className="mt-2 text-xs text-slate-500">
                 Registered{" "}
-                {new Date(u.createdAt).toLocaleDateString("en-MY", {
+                {new Date(u.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
                   year: "numeric",
                   month: "short",
                   day: "numeric",
@@ -133,7 +133,7 @@ export default async function AdminUserDetailPage({
                 {u.stats.lastOrderAt ? (
                   <>
                     {" · "}Last order{" "}
-                    {new Date(u.stats.lastOrderAt).toLocaleDateString("en-MY", {
+                    {new Date(u.stats.lastOrderAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
                       year: "numeric",
                       month: "short",
                       day: "numeric",
@@ -301,7 +301,7 @@ export default async function AdminUserDetailPage({
                         {formatMYR(o.totalAmount)}
                       </td>
                       <td className="p-3 text-slate-500 whitespace-nowrap text-xs">
-                        {new Date(o.createdAt).toLocaleDateString("en-MY", {
+                        {new Date(o.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
                           year: "numeric",
                           month: "short",
                           day: "numeric",

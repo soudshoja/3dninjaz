@@ -57,7 +57,7 @@ export default async function AccountPage() {
           <div>
             <dt className="text-sm text-slate-600">Member since</dt>
             <dd className="font-bold">
-              {new Date(sessionUser.createdAt).toLocaleDateString("en-MY")}
+              {new Date(sessionUser.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </dd>
           </div>
           <div>

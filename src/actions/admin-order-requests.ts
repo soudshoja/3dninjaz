@@ -243,7 +243,7 @@ export async function approveOrderRequest(
             .limit(1);
           const shipByDate = reqRow?.approvedAt
             ? new Date(new Date(reqRow.approvedAt).getTime() + 3 * 24 * 3600 * 1000)
-                .toLocaleDateString("en-MY", { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+                .toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", weekday: "long", day: "numeric", month: "long", year: "numeric" })
             : "within 3 days";
           await sendWhatsAppNotification("return_approved", orderRow?.shippingPhone, {
             customerName: orderRow?.shippingName,

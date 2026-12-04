@@ -18,7 +18,7 @@ function formatRelative(savedAt: number): string {
   const diffDay = Math.floor(diffHr / 24);
   if (diffDay === 1) return "yesterday";
   const d = new Date(savedAt);
-  return d.toLocaleDateString("en-MY", { month: "short", day: "numeric" });
+  return d.toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", month: "short", day: "numeric" });
 }
 
 type DraftInfo = { name: string; url: string; savedAt: number };

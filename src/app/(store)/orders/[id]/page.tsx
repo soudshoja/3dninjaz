@@ -115,7 +115,7 @@ function GuestOrderView({
               {formatOrderNumber(row.id)}
             </h1>
             <p className="text-slate-600 mt-1">
-              Placed {new Date(row.createdAt).toLocaleString("en-MY")}
+              Placed {new Date(row.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
           </div>
           <OrderStatusBadge status={row.status} />
@@ -385,7 +385,7 @@ export default async function OrderDetailPage({
               {formatOrderNumber(row.id)}
             </h1>
             <p className="text-slate-600 mt-1">
-              Placed {new Date(row.createdAt).toLocaleString("en-MY")}
+              Placed {new Date(row.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">

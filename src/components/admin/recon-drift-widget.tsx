@@ -30,7 +30,7 @@ export async function ReconDriftWidget() {
           {row ? (
             <p className="mt-1 text-xs text-slate-500">
               Last run {row.runDate} at{" "}
-              {new Date(row.ranAt).toLocaleString("en-MY")}
+              {new Date(row.ranAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
           ) : (
             <p className="mt-1 text-xs text-slate-500">

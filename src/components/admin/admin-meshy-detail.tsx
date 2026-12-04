@@ -442,7 +442,7 @@ export function AdminMeshyDetail({ initial }: { initial: GenerationDetail }) {
         </div>
         <p className="text-sm text-slate-600">
           Created{" "}
-          {new Date(gen.createdAt).toLocaleString("en-MY", {
+          {new Date(gen.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
             year: "numeric",
             month: "short",
             day: "numeric",

@@ -87,7 +87,7 @@ export function DisputeListTable({ rows }: { rows: DisputeRow[] }) {
                     : "—"}
                 </td>
                 <td className="p-3 whitespace-nowrap text-slate-700">
-                  {new Date(d.createDate).toLocaleDateString("en-MY")}
+                  {new Date(d.createDate).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                 </td>
                 <td className="p-3">
                   {d.orderId ? (
@@ -144,7 +144,7 @@ export function DisputeListTable({ rows }: { rows: DisputeRow[] }) {
                 "No amount"
               )}
               {" · "}
-              {new Date(d.createDate).toLocaleDateString("en-MY")}
+              {new Date(d.createDate).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
 
             {/* Linked order */}

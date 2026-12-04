@@ -268,7 +268,7 @@ function DriverCard({
 
 function formatDateTime(d: Date): string {
   try {
-    return d.toLocaleString("en-MY", {
+    return d.toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
       weekday: "short",
       day: "2-digit",
       month: "short",
