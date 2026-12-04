@@ -93,7 +93,7 @@ function RequestCard({ request }: { request: AdminOrderRequestRow }) {
           {STATUS_LABEL[request.status]}
         </span>
         <span className="text-xs text-slate-500 ml-auto">
-          {new Date(request.createdAt).toLocaleString("en-MY")}
+          {new Date(request.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
         </span>
       </div>
 
@@ -161,7 +161,7 @@ function RequestCard({ request }: { request: AdminOrderRequestRow }) {
           style={{ backgroundColor: `${BRAND.blue}15`, color: BRAND.blue }}
         >
           Customer ship-by:{" "}
-          {addDays(new Date(request.approvedAt), 3).toLocaleDateString("en-MY", {
+          {addDays(new Date(request.approvedAt), 3).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
             day: "numeric",
             month: "short",
             year: "numeric",
@@ -187,7 +187,7 @@ function RequestCard({ request }: { request: AdminOrderRequestRow }) {
           {request.shippedAt ? (
             <p className="text-xs text-slate-500 mt-1">
               Shipped{" "}
-              {new Date(request.shippedAt).toLocaleString("en-MY")}
+              {new Date(request.shippedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
           ) : null}
         </div>
@@ -263,7 +263,7 @@ function RequestCard({ request }: { request: AdminOrderRequestRow }) {
           ) : null}
           {request.resolvedAt ? (
             <p className="text-xs text-slate-500 mt-2">
-              Resolved {new Date(request.resolvedAt).toLocaleString("en-MY")}
+              Resolved {new Date(request.resolvedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
             </p>
           ) : null}
         </>

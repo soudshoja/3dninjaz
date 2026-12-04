@@ -8,7 +8,7 @@ import {
   Svg,
   Line,
 } from "@react-pdf/renderer";
-import { formatMYR } from "@/lib/format";
+import { formatMYR, storeDateParts } from "@/lib/format";
 import { formatOrderNumber, isManualLine } from "@/lib/orders";
 import { ensureOrderItemConfigData } from "@/lib/config-fields";
 import { HAND_DELIVERY_NAME, isHandDelivery } from "@/lib/hand-delivery";
@@ -60,9 +60,11 @@ function ordinalSuffix(day: number): string {
 }
 
 function formatInvoiceDate(d: Date): string {
-  const day = d.getDate();
+  // Malaysia calendar day: the server is on UTC, so an order paid before
+  // 8am Malaysia time used to print the previous day.
+  const { year, month, day } = storeDateParts(d);
   const suffix = ordinalSuffix(day);
-  return `${MONTHS[d.getMonth()]} ${day}${suffix} ${d.getFullYear()}`;
+  return `${MONTHS[month - 1]} ${day}${suffix} ${year}`;
 }
 
 // ── Styles ───────────────────────────────────────────────────────────────────

@@ -66,7 +66,7 @@ export async function ProductReviews({ productId }: { productId: string }) {
               </div>
               <span className="text-sm text-slate-600">{r.reviewerName}</span>
               <span className="text-sm text-slate-400 ml-auto">
-                {new Date(r.createdAt).toLocaleDateString("en-MY")}
+                {new Date(r.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
               </span>
             </header>
             <p className="whitespace-pre-wrap leading-relaxed break-words">{r.body}</p>

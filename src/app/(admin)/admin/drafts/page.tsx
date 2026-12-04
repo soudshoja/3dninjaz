@@ -161,8 +161,8 @@ function DraftCard({ draft }: { draft: AdminDraftRow }) {
       ) : null}
 
       <p className="text-xs text-slate-500">
-        Last activity {new Date(draft.updatedAt).toLocaleString("en-MY")} · started{" "}
-        {new Date(draft.createdAt).toLocaleString("en-MY")}
+        Last activity {new Date(draft.updatedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })} · started{" "}
+        {new Date(draft.createdAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
       </p>
 
       {draft.status === "open" ? (

@@ -88,7 +88,7 @@ export function ReturnShipForm({
             style={{ color: isOverdue ? "#DC2626" : BRAND.ink }}
             className="font-semibold"
           >
-            {shipBy.toLocaleDateString("en-MY", {
+            {shipBy.toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
               weekday: "long",
               day: "numeric",
               month: "long",

@@ -90,7 +90,7 @@ function formatBytes(bytes: number): string {
 }
 
 function formatDateTime(d: Date): string {
-  return new Date(d).toLocaleString("en-MY", {
+  return new Date(d).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur",
     dateStyle: "medium",
     timeStyle: "short",
   });

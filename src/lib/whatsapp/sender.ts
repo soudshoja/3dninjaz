@@ -21,6 +21,7 @@ import type { WhatsappEventKey } from "@/lib/whatsapp/events";
 import { normalizeMsisdn, renderWhatsappTemplate } from "@/lib/whatsapp/events";
 import { getWhatsappStateFresh, getWhatsappNotification } from "@/lib/whatsapp/settings";
 import { enqueueOutbox } from "@/lib/whatsapp/outbox";
+import { kickOutboxSoon } from "@/lib/whatsapp/kick";
 import { sendText, sendMedia } from "@/lib/whatsapp/client";
 import { renderInvoicePdfBase64 } from "@/lib/pdf/render-invoice";
 import { formatOrderNumber } from "@/lib/orders";
@@ -66,6 +67,7 @@ export async function sendWhatsAppInvoicePdf(
       payloadRef: orderId,
       dedupeSuffix: opts?.dedupeSuffix ?? null,
     });
+    if (!q.tableMissing) kickOutboxSoon();
     if (q.tableMissing) {
       // Code deployed before the migration: fall back to the pre-outbox direct
       // send rather than dropping the message (loud Error: already logged).
@@ -140,6 +142,7 @@ export async function sendWhatsAppNotification(
       payloadText: text,
       dedupeSuffix: parts.length ? parts.join(":") : null,
     });
+    if (!q.tableMissing) kickOutboxSoon();
     if (q.tableMissing) {
       // Code deployed before the migration: fall back to the pre-outbox direct
       // send rather than dropping the message (loud Error: already logged).

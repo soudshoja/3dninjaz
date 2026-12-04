@@ -307,7 +307,7 @@ export default async function AdminPaymentsPage({
                           )}
                         </td>
                         <td className="p-3 whitespace-nowrap text-slate-700">
-                          {new Date(r.createdAt).toLocaleDateString("en-MY")}
+                          {new Date(r.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                         </td>
                         <td className="p-3">
                           <code className="text-xs break-words">
@@ -409,7 +409,7 @@ export default async function AdminPaymentsPage({
 
                     {/* Date · items */}
                     <p className="text-xs text-slate-600">
-                      {new Date(r.createdAt).toLocaleDateString("en-MY")}
+                      {new Date(r.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                       {" · "}
                       {r.itemCount} {r.itemCount === 1 ? "item" : "items"}
                     </p>

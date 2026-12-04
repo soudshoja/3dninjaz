@@ -57,13 +57,13 @@ export function DisputeDetailPane({ detail }: { detail: DisputeDetail }) {
             </span>
           </Cell>
           <Cell label="Created">
-            {new Date(cached.createDate).toLocaleString("en-MY")}
+            {new Date(cached.createDate).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
           </Cell>
           <Cell label="Updated">
-            {new Date(cached.updateDate).toLocaleString("en-MY")}
+            {new Date(cached.updateDate).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
           </Cell>
           <Cell label="Last synced">
-            {new Date(cached.lastSyncedAt).toLocaleString("en-MY")}
+            {new Date(cached.lastSyncedAt).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
           </Cell>
           <Cell label="Linked order">
             {detail.order ? (
@@ -99,7 +99,7 @@ export function DisputeDetailPane({ detail }: { detail: DisputeDetail }) {
                   <span className="font-medium">{m.posted_by ?? "—"}</span>
                   <span>
                     {m.time_posted
-                      ? new Date(m.time_posted).toLocaleString("en-MY")
+                      ? new Date(m.time_posted).toLocaleString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })
                       : "—"}
                   </span>
                 </div>
@@ -133,7 +133,7 @@ export function DisputeDetailPane({ detail }: { detail: DisputeDetail }) {
                   <p className="mt-1 text-[10px] text-slate-500 uppercase">
                     {e.source}
                     {e.date
-                      ? ` · ${new Date(e.date).toLocaleDateString("en-MY")}`
+                      ? ` · ${new Date(e.date).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}`
                       : ""}
                   </p>
                 ) : null}

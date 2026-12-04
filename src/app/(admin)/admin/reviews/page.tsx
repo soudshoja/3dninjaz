@@ -157,7 +157,7 @@ export default async function AdminReviewsPage({ searchParams }: PageProps) {
                         </span>
                       </span>
                       <span>
-                        {new Date(r.createdAt).toLocaleDateString("en-MY")}
+                        {new Date(r.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
                       </span>
                     </div>
 

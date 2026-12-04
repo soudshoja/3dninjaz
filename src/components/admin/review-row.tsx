@@ -72,7 +72,7 @@ export function ReviewRow({ review }: { review: Row }) {
         </span>
       </td>
       <td className="p-3 text-xs whitespace-nowrap">
-        {new Date(review.createdAt).toLocaleDateString("en-MY")}
+        {new Date(review.createdAt).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur" })}
       </td>
       <td className="p-3">
         <ReviewRowActions row={{ id: review.id, status: review.status }} />
