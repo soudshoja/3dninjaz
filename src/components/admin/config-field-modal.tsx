@@ -950,9 +950,9 @@ export function SelectConfigForm({
           <span>
             Customer can pick several (with quantity)
             <span className="block text-xs font-normal text-slate-500">
-              Each option gets - / + buttons. Price: the number of picks is looked up in the
-              product&apos;s price table (no entry for that number = the product&apos;s set price);
-              options with their own Price RM cost that price each, on top.
+              Each option gets - / + buttons. Price: all picks are counted and looked up in the
+              product&apos;s price table (no entry for that number = the product&apos;s set price).
+              An option&apos;s Price RM is an extra added for each pick of it.
             </span>
           </span>
         </label>
@@ -980,7 +980,7 @@ export function SelectConfigForm({
       </div>
 
       <p className="text-xs text-zinc-400 pt-1">
-        <strong>Price RM</strong> {value.multiple === true ? "is the price of one pick of that option." : "overrides the tier price."}{" "}
+        <strong>Price RM</strong> {value.multiple === true ? "is an extra added for each pick of that option (leave empty for no extra)." : "overrides the tier price."}{" "}
         {!fieldId && !onSaveFieldFirst && (
           <span className="text-amber-600 font-medium">
             Save this field once to unlock image upload.

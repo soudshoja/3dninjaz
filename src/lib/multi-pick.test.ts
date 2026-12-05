@@ -49,10 +49,13 @@ describe("multi-pick", () => {
       expect(priceMultiPicks([{ cfg, picks: [{ v: "hat", q: 1 }, { v: "owl", q: 2 }] }], table)).toBe(90);
       expect(priceMultiPicks([{ cfg, picks: [{ v: "owl", q: 4 }] }], table)).toBe(115);
     });
-    it("options with their own price cost that price each, on top", () => {
-      // 2 owls -> table has no "2" -> set price 35; 2 snitches at 12 each
-      expect(priceMultiPicks([{ cfg, picks: [{ v: "owl", q: 2 }, { v: "snitch", q: 2 }] }], table)).toBe(59);
-      expect(priceMultiPicks([{ cfg, picks: [{ v: "snitch", q: 3 }] }], table)).toBe(36);
+    it("an option's Price RM is an extra added for each pick of it", () => {
+      // 4 picks -> table "4" = 115; plus 2 snitches x RM 12 extra
+      expect(priceMultiPicks([{ cfg, picks: [{ v: "owl", q: 2 }, { v: "snitch", q: 2 }] }], table)).toBe(139);
+      // 3 picks -> table "3" = 90; plus 3 x 12
+      expect(priceMultiPicks([{ cfg, picks: [{ v: "snitch", q: 3 }] }], table)).toBe(126);
+      // no table entry for 2 -> set price 35; plus 1 x 12
+      expect(priceMultiPicks([{ cfg, picks: [{ v: "owl", q: 1 }, { v: "snitch", q: 1 }] }], flat)).toBe(47);
     });
     it("nothing picked or no product price: null", () => {
       expect(priceMultiPicks([{ cfg, picks: [] }], table)).toBeNull();

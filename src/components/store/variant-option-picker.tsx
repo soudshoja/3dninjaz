@@ -82,7 +82,7 @@ function resolveImageSrc(imageUrl: string | undefined): string | null {
  * When `showThumb` is true but this specific option has no image, we render a
  * transparent placeholder so rows with images and rows without stay aligned.
  */
-function OptionThumb({
+export function OptionThumb({
   imageUrl,
   isSelected,
 }: {
@@ -141,7 +141,7 @@ function OptionThumb({
 }
 
 /** Price pill — shown right-aligned in each row. */
-function PricePill({
+export function PricePill({
   opt,
 }: {
   opt: PickerOption;
