@@ -5,6 +5,10 @@
  */
 export const HAND_DELIVERY_NAME = "Hand delivery";
 
+/** What admins see for these orders (the stored service name stays
+ *  HAND_DELIVERY_NAME so existing orders keep matching). */
+export const HAND_DELIVERY_LABEL = "Seller arranged delivery";
+
 export function isHandDelivery(serviceName: string | null | undefined): boolean {
   return serviceName === HAND_DELIVERY_NAME;
 }

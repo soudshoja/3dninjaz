@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { HAND_DELIVERY_LABEL, isHandDelivery } from "@/lib/hand-delivery";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -699,7 +700,9 @@ export default async function AdminOrderDetailPage({
                 Shipping
                 {row.shippingServiceName ? (
                   <span className="block text-xs" style={{ color: "#94a3b8" }}>
-                    {row.shippingServiceName}
+                    {isHandDelivery(row.shippingServiceName)
+                      ? HAND_DELIVERY_LABEL
+                      : row.shippingServiceName}
                     {row.shippingServiceCode ? ` (${row.shippingServiceCode})` : ""}
                   </span>
                 ) : null}

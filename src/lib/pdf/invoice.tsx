@@ -9,7 +9,7 @@ import { BRAND } from "@/lib/brand";
 import { formatMYR } from "@/lib/format";
 import { formatOrderNumber, isManualLine } from "@/lib/orders";
 import { ensureOrderItemConfigData } from "@/lib/config-fields";
-import { HAND_DELIVERY_NAME, isHandDelivery } from "@/lib/hand-delivery";
+import { HAND_DELIVERY_LABEL, isHandDelivery } from "@/lib/hand-delivery";
 
 /**
  * Phase 6 06-06 — invoice PDF document.
@@ -245,7 +245,7 @@ export function InvoiceDocument({
             <Text style={styles.label}>Shipping</Text>
             <Text>
               {isHandDelivery(order.shippingServiceName)
-                ? HAND_DELIVERY_NAME
+                ? HAND_DELIVERY_LABEL
                 : formatMYR(order.shippingCost)}
             </Text>
           </View>
