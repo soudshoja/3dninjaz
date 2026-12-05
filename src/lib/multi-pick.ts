@@ -12,12 +12,12 @@
  * Every reader that does `options.find(o => o.value === values[id])` simply
  * finds no match for this JSON, so single-select code paths ignore it.
  *
- * PRICE (owner rule, same building blocks as the clicker pricing):
- *   - Picks of options WITH their own price cost that price each.
- *   - All other picks are counted together and priced from the product's
- *     price table (priceTiers) for that count; if the table has no price for
- *     that count, the product's set price (its lowest tier) is used.
- *   - The line price is the sum of the two parts.
+ * PRICE (owner rule, 2026-12-05):
+ *   - Base: ALL picks are counted and priced from the product's price table
+ *     (priceTiers) for that count; if the table has no price for that count,
+ *     the product's set price (its lowest tier) is used.
+ *   - Extras: an option with a Price RM is an EXTRA added for each pick of it.
+ *   - Line price = base + extras.
  * Plain module (no "use server", no server-only): shared by the product page
  * and the server checks in paypal.ts / whatsapp-order.ts / admin-pos.ts.
  */
@@ -107,27 +107,21 @@ export function priceMultiPicks(
   fields: Array<{ cfg: SelectFieldConfig; picks: MultiPick[] }>,
   tiers: Record<string, number>,
 ): number | null {
-  let own = 0;
-  let pooled = 0;
-  let any = false;
+  let extras = 0;
+  let count = 0;
   for (const { cfg, picks } of fields) {
     for (const p of picks) {
       const opt = cfg.options.find((o) => o.value === p.v);
       if (!opt || p.q <= 0) continue;
-      any = true;
-      if (typeof opt.price === "number" && opt.price >= 0) own += opt.price * p.q;
-      else pooled += p.q;
+      count += p.q;
+      if (typeof opt.price === "number" && opt.price > 0) extras += opt.price * p.q;
     }
   }
-  if (!any) return null;
-  let pooledPrice = 0;
-  if (pooled > 0) {
-    const tier = tiers[String(pooled)];
-    const v = typeof tier === "number" ? tier : setPriceOf(tiers);
-    if (v === null) return null;
-    pooledPrice = v;
-  }
-  return Math.round((own + pooledPrice) * 100) / 100;
+  if (count === 0) return null;
+  const tier = tiers[String(count)];
+  const base = typeof tier === "number" ? tier : setPriceOf(tiers);
+  if (base === null) return null;
+  return Math.round((base + extras) * 100) / 100;
 }
 
 /**
