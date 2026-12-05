@@ -794,7 +794,7 @@ export function PosBuilder() {
               <div className="flex items-center gap-1.5">
                 {handDelivery ? (
                   <span className="font-semibold" style={{ color: BRAND.ink }}>
-                    Hand delivery
+                    Seller arranged delivery
                   </span>
                 ) : editingShipping ? (
                   <input

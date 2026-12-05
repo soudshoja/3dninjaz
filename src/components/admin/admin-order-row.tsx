@@ -3,6 +3,7 @@ import Link from "next/link";
 import { BRAND } from "@/lib/brand";
 import { formatOrderNumber, type OrderStatus } from "@/lib/orders";
 import { formatMYR } from "@/lib/format";
+import { HAND_DELIVERY_LABEL } from "@/lib/hand-delivery";
 import { AdminOrderStatusBadge } from "./admin-order-status-badge";
 import { OrderProductionToggle } from "./order-production-toggle";
 
@@ -23,6 +24,8 @@ export type AdminOrderRowData = {
   inProduction?: boolean;
   /** Accounting v2 — paid order with no payment method tagged yet. */
   methodUnknown?: boolean;
+  /** Seller hands the order over in person: show that instead of a courier. */
+  sellerArranged?: boolean;
 };
 
 /**
@@ -100,7 +103,15 @@ export function AdminOrderRow({
               className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
               style={{ background: "#fef3c7", color: "#92400e" }}
             >
-              Method unknown
+              Payment method not set
+            </span>
+          ) : null}
+          {order.sellerArranged ? (
+            <span
+              className="inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
+              style={{ background: "#e0f2fe", color: "#075985" }}
+            >
+              {HAND_DELIVERY_LABEL}
             </span>
           ) : null}
           {order.inProduction ? (
@@ -206,7 +217,15 @@ export function AdminOrderCard({
           className="ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
           style={{ background: "#fef3c7", color: "#92400e" }}
         >
-          Method unknown
+          Payment method not set
+        </span>
+      ) : null}
+      {order.sellerArranged ? (
+        <span
+          className="ml-1 inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold"
+          style={{ background: "#e0f2fe", color: "#075985" }}
+        >
+          {HAND_DELIVERY_LABEL}
         </span>
       ) : null}
 

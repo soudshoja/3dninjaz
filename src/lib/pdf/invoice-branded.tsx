@@ -11,7 +11,7 @@ import {
 import { formatMYR, storeDateParts } from "@/lib/format";
 import { formatOrderNumber, isManualLine } from "@/lib/orders";
 import { ensureOrderItemConfigData } from "@/lib/config-fields";
-import { HAND_DELIVERY_NAME, isHandDelivery } from "@/lib/hand-delivery";
+import { HAND_DELIVERY_LABEL, isHandDelivery } from "@/lib/hand-delivery";
 import type { InvoiceOrder } from "./invoice";
 
 /**
@@ -509,7 +509,7 @@ export function NinjazInvoiceDocument({
     Number.isFinite(rawSubtotal) && Number.isFinite(rawShipping);
   const shippingFormatted =
     hasBreakdown && isHandDelivery(order.shippingServiceName)
-      ? HAND_DELIVERY_NAME
+      ? HAND_DELIVERY_LABEL
       : hasBreakdown && rawShipping === 0
       ? "FREE"
       : hasBreakdown

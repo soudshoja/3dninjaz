@@ -66,7 +66,7 @@ export function AdminOrderFilter({
             : { backgroundColor: "#fffbeb", borderColor: "#fcd34d", color: "#b45309" }
         }
       >
-        Paid, method unknown
+        Paid, payment method not set
         {methodUnknownCount > 0 && (
           <span
             className="inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-amber-500 text-white text-xs font-bold"
