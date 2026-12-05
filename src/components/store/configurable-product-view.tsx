@@ -17,6 +17,7 @@
  *   - KeychainPreview SVG is untouched.
  */
 
+import { isMultiPick, parsePicks, priceMultiPicks, pickTotal, minPicksFor, describePicks } from "@/lib/multi-pick";
 import { useState, useMemo, useRef } from "react";
 import Image from "next/image";
 import { ShoppingBag, Heart } from "lucide-react";
@@ -131,7 +132,10 @@ function buildSummary(
       // the typed text as `Label: "TEXT"` so it flows to admin/production/invoice.
       const cfg = f.config as SelectFieldConfig;
       const opt = cfg.options.find((o) => o.value === v);
-      if (opt?.customInput) {
+      if (isMultiPick(cfg)) {
+        const d = describePicks(parsePicks(v), cfg);
+        if (d) parts.push(`${f.label}: ${d}`);
+      } else if (opt?.customInput) {
         const typed = values[customKey(f.id)] ?? "";
         parts.push(typed ? `${f.label}: "${typed}"` : `${f.label}: ${opt.label}`);
       } else {
@@ -295,6 +299,23 @@ export function ConfigurableProductView({
     [keycapseqFieldId, values],
   );
 
+  // 2026-12-05 multi-pick Select fields: picks priced from the product's price
+  // table by count (own-priced options on top), see src/lib/multi-pick.ts.
+  const multiPickFields = useMemo(
+    () =>
+      fields
+        .filter((f) => f.fieldType === "select" && isMultiPick(f.config as SelectFieldConfig))
+        .map((f) => ({ f, cfg: f.config as SelectFieldConfig, picks: parsePicks(values[f.id]) })),
+    [fields, values],
+  );
+  const multiPickPrice: number | null = useMemo(
+    () => (multiPickFields.length ? priceMultiPicks(multiPickFields, priceTiers) : null),
+    [multiPickFields, priceTiers],
+  );
+  const multiPicksSatisfied = multiPickFields.every(
+    ({ f, cfg, picks }) => pickTotal(picks) >= minPicksFor(cfg, f.required),
+  );
+
   // If any select field has a selected option with a `price` override, use it
   // as the effective price (last one wins if multiple selects have overrides).
   const selectPriceOverride: number | null = useMemo(() => {
@@ -332,10 +353,12 @@ export function ConfigurableProductView({
   }, [priceTiers, unitField, unitFieldId, unitFieldValue, keycapseqFieldId, keycapSlots]);
 
   const currentPrice: number | null = useMemo(() => {
+    // Multi-pick fields price the whole line (null until something is picked).
+    if (multiPickFields.length) return multiPickPrice ?? basePriceBeforeOverride;
     // Per-option price override takes precedence over tier pricing.
     if (selectPriceOverride !== null) return selectPriceOverride;
     return basePriceBeforeOverride;
-  }, [basePriceBeforeOverride, selectPriceOverride]);
+  }, [basePriceBeforeOverride, selectPriceOverride, multiPickFields.length, multiPickPrice]);
 
   // Task 16 (Finding A) — "From RM 7.00", reusing the same tested helper the
   // shop card already uses. Computed once from priceTiers (not per-keystroke
@@ -385,7 +408,8 @@ export function ConfigurableProductView({
   void CUSTOM_TEXT_SUFFIX;
 
   const productSoldOut = product.soldOut === true;
-  const canAdd = !productSoldOut && currentPrice !== null && requiredFilled && customInputsSatisfied && !outOfTable;
+  const canAdd =
+    !productSoldOut && currentPrice !== null && requiredFilled && customInputsSatisfied && multiPicksSatisfied && !outOfTable;
 
   // ── Colour values for KeychainPreview ────────────────────────────────────
   const colourFields = useMemo(() => fields.filter((f) => f.fieldType === "colour"), [fields]);

@@ -973,7 +973,7 @@ async function cloneConfigFields(
             return { ...opt, imageUrl: copiedUrl ?? opt.imageUrl };
           }),
         );
-        configJsonToPersist = JSON.stringify({ options: rewrittenOptions });
+        configJsonToPersist = JSON.stringify({ ...parsed, options: rewrittenOptions });
       } catch (err) {
         console.error(
           `[cloneConfigFields] failed to parse/rewrite select configJson for field ${row.id}:`,

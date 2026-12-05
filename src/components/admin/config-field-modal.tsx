@@ -932,8 +932,55 @@ export function SelectConfigForm({
         <p className="text-xs text-red-500">At least one option is required</p>
       )}
 
+      {/* 2026-12-05 multi-pick: customer picks several options with quantities */}
+      <div className="mt-3 space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+        <label className="flex items-start gap-2 text-sm font-medium text-slate-800">
+          <input
+            type="checkbox"
+            className="mt-0.5 h-4 w-4"
+            checked={value.multiple === true}
+            onChange={(e) =>
+              onChange({
+                ...value,
+                multiple: e.target.checked || undefined,
+                minPicks: e.target.checked ? value.minPicks : undefined,
+              })
+            }
+          />
+          <span>
+            Customer can pick several (with quantity)
+            <span className="block text-xs font-normal text-slate-500">
+              Each option gets - / + buttons. Price: the number of picks is looked up in the
+              product&apos;s price table (no entry for that number = the product&apos;s set price);
+              options with their own Price RM cost that price each, on top.
+            </span>
+          </span>
+        </label>
+        {value.multiple === true ? (
+          <label className="flex flex-wrap items-center gap-2 pl-6 text-sm text-slate-700">
+            Minimum picks
+            <input
+              type="number"
+              min={1}
+              max={99}
+              step={1}
+              inputMode="numeric"
+              placeholder="none"
+              value={value.minPicks ?? ""}
+              onChange={(e) => {
+                const n = Number.parseInt(e.target.value, 10);
+                onChange({ ...value, minPicks: Number.isInteger(n) && n >= 1 ? Math.min(99, n) : undefined });
+              }}
+              className="h-9 w-20 rounded border border-slate-300 px-2 text-right text-sm"
+              aria-label="Minimum picks"
+            />
+            <span className="text-xs text-slate-500">Leave empty for no minimum.</span>
+          </label>
+        ) : null}
+      </div>
+
       <p className="text-xs text-zinc-400 pt-1">
-        <strong>Price RM</strong> overrides the tier price.{" "}
+        <strong>Price RM</strong> {value.multiple === true ? "is the price of one pick of that option." : "overrides the tier price."}{" "}
         {!fieldId && !onSaveFieldFirst && (
           <span className="text-amber-600 font-medium">
             Save this field once to unlock image upload.

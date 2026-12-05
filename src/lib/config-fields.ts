@@ -86,6 +86,14 @@ export type SelectFieldConfig = {
      */
     customPlaceholder?: string;
   }>;
+  /**
+   * 2026-12-05 — multi-pick: the customer can pick several options, each with
+   * a quantity. Value is stored as JSON picks (see src/lib/multi-pick.ts).
+   * Absent/false = classic single choice.
+   */
+  multiple?: boolean;
+  /** Multi-pick only: least total quantity before Add to bag unlocks. */
+  minPicks?: number;
 };
 
 /**
@@ -202,6 +210,8 @@ export const SelectFieldConfigSchema: z.ZodType<SelectFieldConfig> = z.object({
       }),
     )
     .min(1),
+  multiple: z.boolean().optional(),
+  minPicks: z.number().int().min(1).max(99).optional(),
 });
 
 /**

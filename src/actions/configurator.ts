@@ -607,7 +607,7 @@ export async function uploadSelectOptionImage(
   const updatedOptions = cfg.options.map((o, i) =>
     i === optIndex ? { ...o, imageUrl: newUrl } : o,
   );
-  const updatedConfig: SelectFieldConfig = { options: updatedOptions };
+  const updatedConfig: SelectFieldConfig = { ...cfg, options: updatedOptions };
 
   // Persist via updateConfigField (re-validates + saves configJson)
   const saveResult = await updateConfigField(fieldId, { config: updatedConfig });
@@ -764,7 +764,7 @@ export async function removeSelectOptionImage(
     const { imageUrl: _dropped, ...rest } = o;
     return rest;
   });
-  const updatedConfig: SelectFieldConfig = { options: updatedOptions };
+  const updatedConfig: SelectFieldConfig = { ...cfg, options: updatedOptions };
 
   const saveResult = await updateConfigField(fieldId, { config: updatedConfig });
   if (!saveResult.ok) return { ok: false as const, error: saveResult.error };
