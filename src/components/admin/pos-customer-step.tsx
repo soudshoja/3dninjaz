@@ -565,7 +565,7 @@ export const PosCustomerStep = forwardRef<PosCustomerStepHandle, Props>(function
         />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-semibold leading-tight" style={{ color: BRAND.ink }}>
-            Hand delivery
+            Seller arranged delivery
           </p>
           <p className="text-xs text-slate-500">
             I will hand this order over myself. No courier, no shipping charge.

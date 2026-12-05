@@ -32,6 +32,7 @@ import { sendWhatsAppNotification, sendWhatsAppInvoicePdf } from "@/lib/whatsapp
 import { renderInvoicePdfBase64 } from "@/lib/pdf/render-invoice";
 import { sendMedia } from "@/lib/whatsapp/client";
 import { normalizeMsisdn } from "@/lib/whatsapp/events";
+import { isHandDelivery } from "@/lib/hand-delivery";
 import { getWhatsappStateFresh } from "@/lib/whatsapp/settings";
 import { publicUrl } from "@/lib/public-url";
 // formatOrderNumber already imported on line 9
@@ -70,6 +71,8 @@ export type AdminOrderListRow = {
   itemCount: number;
   /** True when the order has been flagged for the keychain production floor. */
   inProduction: boolean;
+  /** Seller hands the order over in person (POS "Hand delivery"): no courier. */
+  sellerArranged: boolean;
 };
 
 type StatusFilter = OrderStatus | "all";
@@ -111,6 +114,7 @@ export async function listAdminOrders(
       shippingPhone: orders.shippingPhone,
       createdAt: orders.createdAt,
       productionAddedAt: orders.productionAddedAt,
+      shippingServiceName: orders.shippingServiceName,
       userIdJoin: user.id,
       userEmail: user.email,
       userName: user.name,
@@ -160,6 +164,7 @@ export async function listAdminOrders(
       : null,
     itemCount: countByOrder.get(r.id) ?? 0,
     inProduction: r.productionAddedAt != null,
+    sellerArranged: isHandDelivery(r.shippingServiceName),
   }));
 }
 
