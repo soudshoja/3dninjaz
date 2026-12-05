@@ -44,6 +44,7 @@ import { PosCustomerStep, type CustomerForm, type PosCustomerStepHandle } from "
 import type { PosAddToOrderLine } from "@/components/store/product-detail";
 import type { CartItemForQuote } from "@/lib/shipping-quote-types";
 import { ensureConfigurationData } from "@/lib/config-fields";
+import type { PaymentMethod } from "@/lib/accounting-types";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -309,6 +310,9 @@ export function PosBuilder() {
   // Hand delivery: admin gives the order to the customer in person. No
   // courier and no shipping charge.
   const [handDelivery, setHandDelivery] = useState(false);
+  // Where the money goes. Hand delivery defaults to bank transfer (the owner's
+  // rule); the admin can change it. "" = not decided yet.
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | "">("");
 
   // ── Product grid / search ──────────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState("");
@@ -492,6 +496,7 @@ export function PosBuilder() {
 
   function handleHandDeliveryChange(on: boolean) {
     setHandDelivery(on);
+    if (on && paymentMethod === "") setPaymentMethod("bank_transfer");
     if (on) {
       setShippingOverride("0");
       setShippingCourier(null);
@@ -554,6 +559,7 @@ export function PosBuilder() {
             : undefined,
         shippingCourier: handDelivery ? null : shippingCourier ?? null,
         handDelivery,
+        paymentMethod: paymentMethod || null,
       });
 
       if (!result.ok) {
@@ -934,6 +940,8 @@ export function PosBuilder() {
                 onShippingChange={handleShippingFromCustomerStep}
                 handDelivery={handDelivery}
                 onHandDeliveryChange={handleHandDeliveryChange}
+                paymentMethod={paymentMethod}
+                onPaymentMethodChange={setPaymentMethod}
               />
               {submitError && (
                 <div

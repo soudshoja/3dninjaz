@@ -535,7 +535,7 @@ export const orders = mysqlTable("orders", {
   // Phase 20 (20-01) — payment method used (NULL for legacy rows, 'paypal' for
   // existing captured orders after back-fill in scripts/phase20-migrate.cjs).
   // D-21: set at status-transition time by the checkout/slip-upload actions.
-  paymentMethod: mysqlEnum("payment_method", ["paypal", "bank_transfer", "cash", "other"]),
+  paymentMethod: mysqlEnum("payment_method", ["paypal", "bank_transfer", "cash", "other", "tng"]),
   // Money (MYR) — decimal(10,2) stores up to 99,999,999.99
   subtotal: decimal("subtotal", { precision: 10, scale: 2 }).notNull(),
   shippingCost: decimal("shipping_cost", { precision: 10, scale: 2 })
@@ -2478,7 +2478,7 @@ export const expenseCategoryValues = [
 ] as const;
 
 // Accounting v2: credit_card added. Order matches the DDL enum.
-export const accountValues = ["paypal", "bank", "cash", "credit_card"] as const;
+export const accountValues = ["paypal", "bank", "cash", "credit_card", "tng"] as const;
 
 export const bankMatchValues = ["unchecked", "matched", "check", "not_found"] as const;
 
@@ -2647,7 +2647,7 @@ export const payouts = mysqlTable(
     fromAccount: mysqlEnum("from_account", accountValues).notNull().default("paypal"),
     // Money leaves `fromAccount` and lands here. Gives the destination balance
     // an inflow source. Enum order matches the DDL (bank, cash, credit_card, paypal).
-    paidInto: mysqlEnum("paid_into", ["bank", "cash", "credit_card", "paypal"]).notNull().default("bank"),
+    paidInto: mysqlEnum("paid_into", ["bank", "cash", "credit_card", "paypal", "tng"]).notNull().default("bank"),
     note: varchar("note", { length: 500 }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow().onUpdateNow(),

@@ -18,6 +18,7 @@ import { formatOrderNumber } from "@/lib/orders";
 import { assertValidTransition } from "@/lib/orders";
 import { autoQuoteShipping } from "@/lib/shipping-auto";
 import { HAND_DELIVERY_NAME } from "@/lib/hand-delivery";
+import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/accounting-types";
 import { applyCouponToSubtotal, type CouponSnapshot } from "@/lib/pricing";
 import { redeemCoupon } from "@/actions/coupons";
 import { pickImage } from "@/lib/image-manifest";
@@ -122,6 +123,8 @@ export type PosOrderInput = {
   shippingCourier?: { serviceCode: string; serviceName: string } | null;
   /** Admin hands the order over in person: no courier, no shipping charge. */
   handDelivery?: boolean;
+  /** Where the money goes (bank, Touch 'n Go, cash...). Null = not decided yet. */
+  paymentMethod?: PaymentMethod | null;
 };
 
 export type CreatePosOrderResult =
@@ -562,6 +565,10 @@ export async function createPosOrder(
   const session = await requireAdmin();
 
   const { lines, customer, shippingOverride, couponCode, shippingCourier, handDelivery } = input;
+  const paymentMethod: PaymentMethod | null =
+    input.paymentMethod && (PAYMENT_METHODS as readonly string[]).includes(input.paymentMethod)
+      ? input.paymentMethod
+      : null;
 
   if (!lines || lines.length === 0) {
     return { ok: false, error: "At least one line is required." };
@@ -1061,12 +1068,13 @@ export async function createPosOrder(
         adminUserId: session.user.id,
       });
 
-      // Insert orders row — D-21: paymentMethod is null
+      // Insert orders row. paymentMethod comes from the POS picker (where the
+      // money goes); null when the admin has not decided yet (old D-21 default).
       await tx.insert(orders).values({
         id: orderId,
         userId: customerUserId,
         status: "pending",
-        paymentMethod: null,
+        paymentMethod,
         subtotal: subtotal.toFixed(2),
         shippingCost: shippingCost.toFixed(2),
         totalAmount: total.toFixed(2),
