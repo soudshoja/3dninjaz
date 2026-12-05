@@ -147,9 +147,10 @@ export default async function AccountingOverviewPage({
         <p className="mb-3 text-xs text-slate-500">
           Net movement since records began. These ignore the date range.
         </p>
-        <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <section className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <StatCard label="PayPal" value={formatMYR(balances.paypal)} accent={BRAND.blue} />
           <StatCard label="Bank" value={formatMYR(balances.bank)} />
+          <StatCard label="Touch 'n Go" value={formatMYR(balances.tng)} />
           <StatCard label="Cash" value={formatMYR(balances.cash)} />
           <StatCard
             label="Credit card owed"
