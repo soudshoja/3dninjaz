@@ -30,6 +30,8 @@ import {
 import { KEYCAP_ICON_BY_ID } from "@/lib/keycap-icons";
 import { productConfigFields } from "@/lib/db/schema";
 import { sanitizeCustomText, customKey, buildConfigSummaryServer } from "@/lib/custom-text";
+import { isMultiPick, rederiveMultiPicks } from "@/lib/multi-pick";
+import type { SelectFieldConfig } from "@/lib/config-fields";
 import { dedupeUnpaidOrders } from "@/lib/order-dedupe";
 import { markDraftsConverted } from "@/lib/checkout-drafts";
 
@@ -349,6 +351,7 @@ export async function createPayPalOrder(
         productId: productConfigFields.productId,
         fieldType: productConfigFields.fieldType,
         label: productConfigFields.label,
+        required: productConfigFields.required,
         configJson: productConfigFields.configJson,
       })
       .from(productConfigFields)
@@ -361,14 +364,25 @@ export async function createPayPalOrder(
       id: string;
       label: string;
       options: Array<{ label: string; value: string; customInput?: boolean; customMaxLength?: number }>;
+      /** 2026-12-05 multi-pick: full config + required flag for server re-derive. */
+      cfg: SelectFieldConfig;
+      required: boolean;
+      multiple: boolean;
     };
     const selectFieldsByProduct = new Map<string, SelectFieldMeta[]>();
     for (const row of configFieldRows) {
       if (row.fieldType !== "select") continue;
       try {
-        const cfg = ensureConfigJson("select", row.configJson) as { options: SelectFieldMeta["options"] };
+        const cfg = ensureConfigJson("select", row.configJson) as SelectFieldConfig;
         const existing = selectFieldsByProduct.get(row.productId) ?? [];
-        existing.push({ id: row.id, label: row.label, options: cfg.options });
+        existing.push({
+          id: row.id,
+          label: row.label,
+          options: cfg.options,
+          cfg,
+          required: Boolean(row.required),
+          multiple: isMultiPick(cfg),
+        });
         selectFieldsByProduct.set(row.productId, existing);
       } catch {
         // Corrupt configJson — skip; don't block checkout for unrelated fields.
@@ -421,6 +435,21 @@ export async function createPayPalOrder(
         } else {
           // Non-flagged option: strip any smuggled __custom value (T-kh3-03).
           delete values[customKey(sf.id)];
+        }
+      }
+
+      // 2026-12-05 multi-pick Select re-derive: clean picks, enforce the
+      // minimum, and set a server-authoritative price (client price ignored).
+      {
+        const mp = rederiveMultiPicks(
+          values,
+          selectFields,
+          ensureTiers(productById.get(pid)?.priceTiers),
+        );
+        if (mp && !mp.ok) return { ok: false, error: mp.error };
+        if (mp && mp.ok && mp.total > 0) {
+          line.configurationData.computedPrice = mp.price;
+          unitCountByLine.set(line, mp.total);
         }
       }
 

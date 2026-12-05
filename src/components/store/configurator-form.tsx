@@ -20,6 +20,8 @@ import { useRef, useState } from "react";
 import { Check, X } from "lucide-react";
 import { BRAND } from "@/lib/brand";
 import { VariantOptionPicker } from "@/components/store/variant-option-picker";
+import { MultiPickField } from "@/components/store/multi-pick-field";
+import { isMultiPick } from "@/lib/multi-pick";
 import { customKey } from "@/lib/custom-text";
 import { ensureKeycapSequence } from "@/lib/config-fields";
 import { KEYCAP_ICON_BY_ID } from "@/lib/keycap-icons";
@@ -911,7 +913,23 @@ export function ConfiguratorForm({ fields, values, onChange, onTouch, basePrice,
                 touched={touchedRef}
               />
             )}
-            {field.fieldType === "select" && (
+            {field.fieldType === "select" && isMultiPick(field.config as SelectFieldConfig) && (
+              <MultiPickField
+                fieldId={field.id}
+                label={field.label}
+                required={field.required}
+                cfg={field.config as SelectFieldConfig}
+                value={value}
+                onChange={handleFieldChange}
+                onTouch={() => {
+                  if (!touchedRef.current) {
+                    touchedRef.current = true;
+                    onTouch?.();
+                  }
+                }}
+              />
+            )}
+            {field.fieldType === "select" && !isMultiPick(field.config as SelectFieldConfig) && (
               <SelectField
                 field={field}
                 value={value}
