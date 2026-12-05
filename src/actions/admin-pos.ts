@@ -38,6 +38,8 @@ import {
 import type { KeycapSeqConfig } from "@/lib/config-fields";
 import { KEYCAP_ICON_BY_ID } from "@/lib/keycap-icons";
 import { sanitizeCustomText, customKey, buildConfigSummaryServer } from "@/lib/custom-text";
+import { isMultiPick, rederiveMultiPicks } from "@/lib/multi-pick";
+import type { SelectFieldConfig } from "@/lib/config-fields";
 import type { PictureData } from "@/lib/image-manifest";
 import type { PublicConfigField } from "@/lib/configurable-product-data";
 
@@ -784,6 +786,7 @@ export async function createPosOrder(
               productId: productConfigFields.productId,
               fieldType: productConfigFields.fieldType,
               label: productConfigFields.label,
+              required: productConfigFields.required,
               configJson: productConfigFields.configJson,
             })
             .from(productConfigFields)
@@ -797,13 +800,24 @@ export async function createPosOrder(
             id: string;
             label: string;
             options: Array<{ label: string; value: string; customInput?: boolean; customMaxLength?: number }>;
+            /** 2026-12-05 multi-pick: full config + required flag for server re-derive. */
+            cfg: SelectFieldConfig;
+            required: boolean;
+            multiple: boolean;
           };
           const selectFields: SelectFieldMeta[] = [];
           for (const row of configFieldRows) {
             if (row.fieldType !== "select") continue;
             try {
-              const cfg = ensureConfigJson("select", row.configJson) as { options: SelectFieldMeta["options"] };
-              selectFields.push({ id: row.id, label: row.label, options: cfg.options });
+              const cfg = ensureConfigJson("select", row.configJson) as SelectFieldConfig;
+              selectFields.push({
+                id: row.id,
+                label: row.label,
+                options: cfg.options,
+                cfg,
+                required: Boolean(row.required),
+                multiple: isMultiPick(cfg),
+              });
             } catch {
               // skip corrupt rows
             }
@@ -844,6 +858,18 @@ export async function createPosOrder(
               values[customKey(sf.id)] = sanitized;
             } else {
               delete values[customKey(sf.id)];
+            }
+          }
+
+          // 2026-12-05 multi-pick Select re-derive (POS): clean picks, enforce
+          // the minimum, server price. An admin unitPriceOverride still wins.
+          {
+            const mp = rederiveMultiPicks(values, selectFields, ensureTiers(productRow.priceTiers));
+            if (mp && !mp.ok) return { ok: false, error: mp.error };
+            if (mp && mp.ok && mp.total > 0) {
+              parsedCfg.computedPrice = mp.price;
+              validatedUnitCount = mp.total;
+              if (typeof line.unitPriceOverride !== "number") unitPrice = mp.price;
             }
           }
 
