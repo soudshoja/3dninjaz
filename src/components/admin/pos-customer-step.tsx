@@ -36,6 +36,7 @@ import { quoteForCart } from "@/actions/shipping-quote";
 import type { QuoteOption, CartItemForQuote } from "@/lib/shipping-quote-types";
 import { getShippingRate } from "@/actions/admin-shipping";
 import { formatMYR } from "@/lib/format";
+import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS, type PaymentMethod } from "@/lib/accounting-types";
 
 export type CustomerForm = {
   name: string;
@@ -59,6 +60,9 @@ type Props = {
   /** Admin hands the order over in person: no courier, no shipping charge. */
   handDelivery: boolean;
   onHandDeliveryChange: (on: boolean) => void;
+  /** Where the money goes. "" = not decided yet. */
+  paymentMethod: PaymentMethod | "";
+  onPaymentMethodChange: (m: PaymentMethod | "") => void;
 };
 
 export type PosCustomerStepHandle = {
@@ -68,7 +72,16 @@ export type PosCustomerStepHandle = {
 type Tab = "returning" | "new";
 
 export const PosCustomerStep = forwardRef<PosCustomerStepHandle, Props>(function PosCustomerStep(
-  { customerForm, onChange, items, onShippingChange, handDelivery, onHandDeliveryChange }: Props,
+  {
+    customerForm,
+    onChange,
+    items,
+    onShippingChange,
+    handDelivery,
+    onHandDeliveryChange,
+    paymentMethod,
+    onPaymentMethodChange,
+  }: Props,
   ref,
 ) {
   const [tab, setTab] = useState<Tab>("returning");
@@ -575,6 +588,29 @@ export const PosCustomerStep = forwardRef<PosCustomerStepHandle, Props>(function
           {formatMYR(0)}
         </span>
       </label>
+
+      {/* ── Payment method: which account the money goes to ── */}
+      <div className="rounded-[4px] border-2 border-slate-200 p-4 space-y-2">
+        <label htmlFor="pos-payment-method" className="block text-sm font-semibold" style={{ color: BRAND.ink }}>
+          Payment method
+        </label>
+        <select
+          id="pos-payment-method"
+          value={paymentMethod}
+          onChange={(e) => onPaymentMethodChange(e.target.value as PaymentMethod | "")}
+          className="w-full min-h-[48px] rounded-[4px] border-2 border-slate-200 bg-white px-3 text-sm focus:outline-none focus:border-[#0080ff]"
+        >
+          <option value="">Not decided yet</option>
+          {PAYMENT_METHODS.map((m) => (
+            <option key={m} value={m}>
+              {PAYMENT_METHOD_LABELS[m]}
+            </option>
+          ))}
+        </select>
+        <p className="text-xs text-slate-500">
+          Where the money goes. It decides which balance the payment counts in under Accounting.
+        </p>
+      </div>
 
       {/* ── Shipping rate picker ── */}
       {!handDelivery && /^\d{5}$/.test(customerForm.postcode.trim()) && customerForm.state ? (
