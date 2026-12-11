@@ -9,6 +9,7 @@ import {
   productConfigFields,
   coupons,
   user,
+  account,
 } from "@/lib/db/schema";
 import { and, asc, desc, eq, inArray, like, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -218,7 +219,13 @@ async function resolveCounterCustomerId(
     .from(user)
     .where(eq(user.email, COUNTER_CUSTOMER_EMAIL))
     .limit(1);
-  if (found) return found.id;
+  if (found) {
+    // Fail closed: this row must be a system row. If anyone ever registered a login for it,
+    // refuse rather than attribute counter sales to a customer who can sign in and see them.
+    const [login] = await tx.select({ id: account.id }).from(account).where(eq(account.userId, found.id)).limit(1);
+    if (login) throw new Error("Counter sale customer has a login. Remove it before taking counter sales.");
+    return found.id;
+  }
   const id = randomUUID();
   const now = new Date();
   try {

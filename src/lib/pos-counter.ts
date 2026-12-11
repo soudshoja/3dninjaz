@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { categories, orders, orderItems, products, productVariants } from "@/lib/db/schema";
+import { account, categories, orders, orderItems, products, productVariants, user } from "@/lib/db/schema";
 import { ensureTiers } from "@/lib/config-fields";
 import { createPosOrder, type PosLine } from "@/actions/admin-pos";
 import { sendInvoiceViaWhatsApp } from "@/actions/admin-orders";
@@ -13,6 +13,19 @@ import { storeDateParts } from "@/lib/format";
 
 /** Shown as the customer name on counter-sale orders; also how Today finds them. */
 export const COUNTER_NAME = "Counter sale";
+const COUNTER_EMAIL = "counter-sales@3dninjaz.local";
+
+/**
+ * The shared system customer every counter sale belongs to. THIS (userId), not the
+ * editable shipping name, is what marks an order as a counter sale. Null until the
+ * first sale, and null (fail closed) if the row ever gained a login.
+ */
+async function counterUserId(): Promise<string | null> {
+  const [u] = await db.select({ id: user.id }).from(user).where(eq(user.email, COUNTER_EMAIL)).limit(1);
+  if (!u) return null;
+  const [login] = await db.select({ id: account.id }).from(account).where(eq(account.userId, u.id)).limit(1);
+  return login ? null : u.id;
+}
 
 import type { CounterOption, CounterProduct } from "@/lib/pos-counter-types";
 export type { CounterOption, CounterProduct };
@@ -159,11 +172,11 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
   // The client id doubles as the order id. A retry of OUR sale is fine; an id that
   // belongs to any other order must never be touched.
   const [existing] = await db
-    .select({ id: orders.id, name: orders.shippingName, total: orders.totalAmount })
+    .select({ id: orders.id, userId: orders.userId })
     .from(orders)
     .where(eq(orders.id, input.id))
     .limit(1);
-  if (existing && existing.name !== COUNTER_NAME) return { ok: false, error: "Invalid sale id." };
+  if (existing && existing.userId !== (await counterUserId())) return { ok: false, error: "Invalid sale id." };
 
   const res = await createPosOrder({
     orderId: input.id,
@@ -177,10 +190,12 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
 
   // Paid and handed over on the spot. Direct update on purpose: the normal
   // paid transition messages the customer, and the receipt is sent on request.
+  const ownerId = await counterUserId();
+  if (!ownerId) return { ok: false, error: "Counter customer is not set up correctly." };
   await db
     .update(orders)
     .set({ status: "delivered", amountPaid: sql`${orders.totalAmount}` })
-    .where(and(eq(orders.id, res.orderId), eq(orders.shippingName, COUNTER_NAME), inArray(orders.status, ["pending", "paid"])));
+    .where(and(eq(orders.id, res.orderId), eq(orders.userId, ownerId), inArray(orders.status, ["pending", "paid"])));
 
   const [o] = await db.select({ total: orders.totalAmount }).from(orders).where(eq(orders.id, res.orderId)).limit(1);
   return { ok: true, orderId: res.orderId, orderNumber: res.orderNumber, total: Number(o?.total ?? 0) };
@@ -189,25 +204,28 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
 export async function sendCounterReceipt(orderId: string, phone: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const msisdn = normalizeMsisdn(phone);
   if (!msisdn) return { ok: false, error: "That phone number does not look right." };
+  const ownerId = await counterUserId();
   const [o] = await db
-    .select({ id: orders.id, name: orders.shippingName })
+    .select({ id: orders.id, userId: orders.userId })
     .from(orders)
     .where(eq(orders.id, orderId))
     .limit(1);
-  if (!o || o.name !== COUNTER_NAME) return { ok: false, error: "Sale not found." };
+  if (!o || !ownerId || o.userId !== ownerId) return { ok: false, error: "Sale not found." };
   await db.update(orders).set({ shippingPhone: msisdn }).where(eq(orders.id, orderId));
   return sendInvoiceViaWhatsApp(orderId);
 }
 
 export type CounterTodaySale = { id: string; no: string; total: number; method: string | null; items: number; at: string };
 export async function getCounterToday(): Promise<CounterTodaySale[]> {
+  const ownerId = await counterUserId();
+  if (!ownerId) return [];
   // Start of today in Malaysia time, expressed as a UTC instant (server runs UTC).
   const { year, month, day } = storeDateParts(new Date());
   const since = new Date(Date.UTC(year, month - 1, day, 0, 0, 0) - 8 * 3600 * 1000);
   const rows = await db
     .select({ id: orders.id, total: orders.totalAmount, method: orders.paymentMethod, at: orders.createdAt })
     .from(orders)
-    .where(and(eq(orders.shippingName, COUNTER_NAME), gte(orders.createdAt, since)))
+    .where(and(eq(orders.userId, ownerId), gte(orders.createdAt, since)))
     .orderBy(desc(orders.createdAt))
     .limit(200);
   if (!rows.length) return [];
