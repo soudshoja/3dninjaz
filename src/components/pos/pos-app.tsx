@@ -234,6 +234,8 @@ export function PosApp() {
     const q = query.trim().toLowerCase();
     return products.filter((p) => (cat === "All" || p.category === cat) && (!q || p.name.toLowerCase().includes(q)));
   }, [products, cat, query]);
+  // A short till (the lunchbox + keyboard clickers) gets big cards instead of a catalog grid.
+  const focus = products.length > 0 && products.length <= 4;
   const waiting = sales.filter((s) => s.status === "queued" || (s.status === "synced" && s.receipt === "queued")).length;
   const failed = sales.filter((s) => s.status === "failed").length;
 
@@ -245,7 +247,7 @@ export function PosApp() {
 
   return (
     <div className="pos-root">
-      <div className={`app${screen !== "counter" ? " other" : ""}`}>
+      <div className={`app${screen !== "counter" ? " other" : focus ? " focus" : ""}`}>
         <header className="top">
           <div className="brand">3D <b>Ninjaz</b><span> POS</span></div>
           <nav className="nav" aria-label="Screens">
@@ -264,7 +266,7 @@ export function PosApp() {
           </div>
         </header>
 
-        {screen === "counter" && (
+        {screen === "counter" && !focus && (
           <nav className="rail" aria-label="Categories">
             {cats.map((c) => {
               const I = catIcon(c);
@@ -285,7 +287,9 @@ export function PosApp() {
             </div>
           )}
           {loadErr && <div className="banner warn"><span>{loadErr}</span><button type="button" onClick={() => void loadCatalog()}>Try again</button></div>}
-          {screen === "counter" ? (
+          {screen === "counter" && focus ? (
+            <FocusView products={products} qtyFor={qtyFor} flash={flash} cart={cart} onAdd={addOption} onStep={step} onCustom={() => setSheet({ kind: "custom" })} />
+          ) : screen === "counter" ? (
             <>
               <div className="tools"><input type="search" placeholder="Search products" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search products" autoComplete="off" /></div>
               <div className="tiles">
@@ -353,6 +357,66 @@ export function PosApp() {
 }
 
 /* ============================ pieces ============================ */
+
+function FocusView({ products, qtyFor, flash, cart, onAdd, onStep, onCustom }: { products: CounterProduct[]; qtyFor: (pid: string, key?: string) => number; flash: string | null; cart: CartLine[]; onAdd: (p: CounterProduct, key: string) => void; onStep: (k: string, d: number) => void; onCustom: () => void }) {
+  // Keyboard clickers first (the ones with a count to pick), then the single-price ones.
+  const sorted = [...products].sort((a, b) => Number(a.mode === "single") - Number(b.mode === "single") || a.name.localeCompare(b.name));
+  return (
+    <div className="focus-list">
+      {sorted.map((p) => {
+        const n = qtyFor(p.id);
+        const shape = /round/i.test(p.name) ? "Round" : /square/i.test(p.name) ? "Square" : null;
+        const photo = p.image ? <img src={p.image} alt="" width={160} height={160} /> : <div className="ph" />;
+        if (p.mode === "tier") {
+          return (
+            <section key={p.id} className={`fcard${n ? " has" : ""}${flash === p.id ? " flash" : ""}`}>
+              {photo}
+              <div className="fbody">
+                <header><h2>{p.name}</h2>{shape && <span className="shape">{shape}</span>}{n ? <span className="fq">{n} in sale</span> : null}</header>
+                <p className="fh">Tap how many keycaps. Tap again to add another.</p>
+                <div className="fchips" role="group" aria-label={`${p.name}: keycap count`}>
+                  {p.options.map((o) => {
+                    const q = qtyFor(p.id, o.key);
+                    return (
+                      <button key={o.key} type="button" className={`fchip${q ? " on" : ""}`} onClick={() => onAdd(p, o.key)} aria-label={`${o.label}, ${rm(o.price)}`}>
+                        {q ? <span className="d">{q}</span> : null}
+                        <b>{o.key}</b><small>RM {Number.isInteger(o.price) ? o.price : o.price.toFixed(2)}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          );
+        }
+        const o = p.options[0];
+        const key = (p.tierBased ? "t" : "v") + "|" + p.id + "|" + o.key;
+        const line = cart.find((l) => l.k === key);
+        return (
+          <section key={p.id} className={`fcard single${n ? " has" : ""}${flash === p.id ? " flash" : ""}`}>
+            {photo}
+            <div className="fbody">
+              <header><h2>{p.name}</h2></header>
+              <p className="fprice">{rm(o.price)}</p>
+            </div>
+            <div className="fadd">
+              {line ? (
+                <div className="fstep">
+                  <button type="button" onClick={() => onStep(key, -1)} aria-label={`Remove one ${p.name}`}><span aria-hidden>−</span></button>
+                  <output>{line.qty}</output>
+                  <button type="button" className="pl" onClick={() => onAdd(p, o.key)} aria-label={`Add one ${p.name}`}><Plus aria-hidden /></button>
+                </div>
+              ) : (
+                <button type="button" className="fbig" onClick={() => onAdd(p, o.key)}><Plus aria-hidden /> Add</button>
+              )}
+            </div>
+          </section>
+        );
+      })}
+      <button type="button" className="fcustom" onClick={onCustom}><Plus aria-hidden /> Custom item</button>
+    </div>
+  );
+}
 
 function Tile({ p, qty, qtyOf, flash, onAdd }: { p: CounterProduct; qty: number; qtyOf: (key: string) => number; flash: boolean; onAdd: (key: string) => void }) {
   const img = p.image ? <img src={p.image} alt="" width={p.mode === "single" ? 240 : 124} height={p.mode === "single" ? 240 : 124} loading="lazy" /> : <div style={{ aspectRatio: "1", background: "var(--chip)", borderRadius: 14 }} />;

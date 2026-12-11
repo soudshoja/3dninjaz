@@ -14,6 +14,8 @@ import { storeDateParts } from "@/lib/format";
 /** Shown as the customer name on counter-sale orders; also how Today finds them. */
 export const COUNTER_NAME = "Counter sale";
 const COUNTER_EMAIL = "counter-sales@3dninjaz.local";
+/** Names the counter till offers. Widen this to add products to the till. */
+const COUNTER_RANGE = /lunch\s*box|bento|keyboard/i;
 
 /**
  * The shared system customer every counter sale belongs to. THIS (userId), not the
@@ -78,6 +80,11 @@ export async function getCounterCatalog(): Promise<CounterProduct[]> {
     .where(and(eq(products.isActive, true), eq(products.soldOut, false)))
     .orderBy(asc(products.name))
     .limit(300);
+  // The till sells these only: the Lunchbox (Bento) Clicker and the Keyboard Clickers
+  // (square and round). Name keychains (priced by letters) are not part of it.
+  const sold = rows.filter((r) => COUNTER_RANGE.test(r.name) && r.unitField !== "name");
+  rows.length = 0;
+  rows.push(...sold);
   if (!rows.length) return [];
 
   const catRows = await db.select({ id: categories.id, name: categories.name }).from(categories);

@@ -304,3 +304,64 @@ button.tile:active { transform: scale(.97); }
   .pos-root .syncpill { padding: 6px 8px; font-size: 12px; }
   .pos-root .top { gap: 6px; padding: 0 8px; padding-top: env(safe-area-inset-top, 0px); }
 }
+
+/* ---------- focus till: a few big cards instead of a catalog ---------- */
+.pos-root .app.focus { grid-template-columns: minmax(0, 1fr) 372px; grid-template-areas: "top top" "main ticket"; }
+.pos-root .app.focus .rail { display: none; }
+.pos-root .focus-list { display: grid; gap: 14px; max-width: 920px; margin: 0 auto; }
+.pos-root .fcard {
+  display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px;
+  background: var(--card); border: 2px solid var(--line); border-radius: 26px;
+  transition: border-color .15s var(--ease), box-shadow .15s var(--ease);
+}
+.pos-root .fcard.has { border-color: var(--blue); }
+.pos-root .fcard.flash { animation: pos-flash .35s var(--ease); }
+.pos-root .fcard img, .pos-root .fcard .ph { width: 148px; height: 148px; object-fit: cover; border-radius: 18px; background: var(--chip); display: block; }
+.pos-root .fbody { display: grid; gap: 8px; min-width: 0; }
+.pos-root .fbody header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pos-root .fbody h2 { margin: 0; font: 400 22px/1.15 var(--display); }
+.pos-root .shape { padding: 3px 12px; border-radius: 999px; background: var(--blue-soft); color: var(--blue-dk); font-size: 13px; font-weight: 700; }
+.pos-root .fq { margin-left: auto; padding: 3px 12px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 13px; font-weight: 700; }
+.pos-root .fh { margin: 0; color: var(--muted); font-weight: 600; font-size: 14px; }
+.pos-root .fchips { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px; padding-top: 4px; }
+.pos-root .fchip {
+  position: relative; min-height: 76px; border: 2px solid var(--ink); border-radius: 18px; background: var(--card);
+  display: grid; place-content: center; justify-items: center; gap: 2px; box-shadow: 0 4px 0 var(--ink);
+  transition: transform .08s var(--ease), box-shadow .08s var(--ease), background .15s var(--ease);
+}
+.pos-root .fchip:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.pos-root .fchip b { font: 400 28px/1 var(--display); font-variant-numeric: tabular-nums; }
+.pos-root .fchip small { font-size: 13px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pos-root .fchip.on { background: var(--blue-soft); border-color: var(--blue); box-shadow: 0 4px 0 var(--blue-dk); }
+.pos-root .fchip .d { position: absolute; top: -9px; right: -7px; min-width: 24px; height: 24px; padding: 0 6px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; border: 2px solid var(--card); }
+.pos-root .fcard.single { grid-template-columns: 148px minmax(0, 1fr) auto; }
+.pos-root .fprice { margin: 0; font: 400 30px/1 var(--display); color: var(--blue-dk); font-variant-numeric: tabular-nums; }
+.pos-root .fadd { display: grid; justify-items: end; }
+.pos-root .fbig {
+  min-height: 76px; min-width: 150px; padding: 0 28px; border: 0; border-radius: 20px; background: var(--blue); color: #fff; font: 400 22px var(--display);
+  display: inline-flex; align-items: center; justify-content: center; gap: 10px; box-shadow: 0 5px 0 var(--blue-dk);
+  transition: transform .08s var(--ease), box-shadow .08s var(--ease);
+}
+.pos-root .fbig:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--blue-dk); }
+.pos-root .fstep { display: flex; align-items: center; gap: 10px; }
+.pos-root .fstep button { width: 68px; height: 68px; border-radius: 50%; border: 2px solid var(--ink); background: var(--card); display: grid; place-items: center; padding: 0; font: 400 30px var(--display); transition: transform .08s var(--ease); }
+.pos-root .fstep button.pl { background: var(--ink); color: #fff; }
+.pos-root .fstep button:active { transform: scale(.92); }
+.pos-root .fstep output { min-width: 44px; text-align: center; font: 400 30px var(--display); font-variant-numeric: tabular-nums; }
+.pos-root .fcustom { justify-self: start; min-height: 52px; padding: 0 18px; border-radius: 16px; border: 2px dashed var(--muted); background: transparent; font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+@media (max-width: 899px) {
+  .pos-root .app.focus { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main"; }
+}
+@media (max-width: 719px) {
+  .pos-root .app.focus { grid-template-rows: calc(60px + env(safe-area-inset-top, 0px)) minmax(0, 1fr); }
+  .pos-root .fcard, .pos-root .fcard.single { grid-template-columns: 88px minmax(0, 1fr); padding: 12px; gap: 12px; }
+  .pos-root .fcard img, .pos-root .fcard .ph { width: 88px; height: 88px; }
+  .pos-root .fbody h2 { font-size: 17px; }
+  .pos-root .fcard.single .fadd { grid-column: 1 / -1; justify-items: stretch; }
+  .pos-root .fbig { width: 100%; }
+  .pos-root .fstep { justify-content: center; }
+  .pos-root .fchips { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 8px; }
+  .pos-root .fchip { min-height: 68px; }
+  .pos-root .fchip b { font-size: 24px; }
+}
+.pos-root .fcard:not(.single) { align-items: start; }
