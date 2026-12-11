@@ -103,7 +103,24 @@ export type PosLineFreeText = {
   description?: string;
 };
 
-export type PosLine = PosLineStocked | PosLineConfigurable | PosLineFreeText;
+/**
+ * Counter-sale line for a tier-priced product (e.g. keyboard clicker by
+ * keycap count). The price is read from the product's priceTiers on the
+ * server; the client never supplies one. Keeps the real productId and the
+ * count so the accounting cost tiers apply.
+ */
+export type PosLineCounterTier = {
+  kind: "counter_tier";
+  productId: string;
+  quantity: number;
+  unitCount: number;
+};
+
+export type PosLine =
+  | PosLineStocked
+  | PosLineConfigurable
+  | PosLineFreeText
+  | PosLineCounterTier;
 
 export type PosOrderCustomer = {
   name: string;
@@ -127,6 +144,10 @@ export type PosOrderInput = {
   handDelivery?: boolean;
   /** Where the money goes (bank, Touch 'n Go, cash...). Null = not decided yet. */
   paymentMethod?: PaymentMethod | null;
+  /** Client-generated UUID so an offline sale can be retried without duplicating. */
+  orderId?: string;
+  /** Counter (walk-in) sale: attribute to the shared "Counter sale" customer. */
+  counterSale?: boolean;
 };
 
 export type CreatePosOrderResult =
@@ -187,6 +208,34 @@ const SENTINEL_EMAIL_DOMAIN = "@3dninjaz.local";
  * re-SELECT with the same admin guard. If that still returns nothing (the collision
  * was against the admin's own email row), throw a descriptive error.
  */
+/** One shared customer row for every walk-in counter sale (no junk user per sale). */
+const COUNTER_CUSTOMER_EMAIL = `counter-sales${SENTINEL_EMAIL_DOMAIN}`;
+async function resolveCounterCustomerId(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+): Promise<string> {
+  const [found] = await tx
+    .select({ id: user.id })
+    .from(user)
+    .where(eq(user.email, COUNTER_CUSTOMER_EMAIL))
+    .limit(1);
+  if (found) return found.id;
+  const id = randomUUID();
+  const now = new Date();
+  try {
+    await tx.insert(user).values({
+      id, name: "Counter sale", email: COUNTER_CUSTOMER_EMAIL, emailVerified: false,
+      role: "customer", createdAt: now, updatedAt: now,
+    });
+    return id;
+  } catch (err) {
+    if ((err as { code?: string }).code === "ER_DUP_ENTRY") {
+      const [again] = await tx.select({ id: user.id }).from(user).where(eq(user.email, COUNTER_CUSTOMER_EMAIL)).limit(1);
+      if (again) return again.id;
+    }
+    throw err;
+  }
+}
+
 async function resolvePosCustomerId(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   args: {
@@ -567,6 +616,21 @@ export async function createPosOrder(
   const session = await requireAdmin();
 
   const { lines, customer, shippingOverride, couponCode, shippingCourier, handDelivery } = input;
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (input.orderId !== undefined && !UUID_RE.test(input.orderId)) {
+    return { ok: false, error: "Invalid order id." };
+  }
+  if (input.orderId) {
+    // Retry of a sale that already landed: report success, create nothing.
+    const [dup] = await db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(eq(orders.id, input.orderId))
+      .limit(1);
+    if (dup) {
+      return { ok: true, orderId: dup.id, orderNumber: formatOrderNumber(dup.id) };
+    }
+  }
   const paymentMethod: PaymentMethod | null =
     input.paymentMethod && (PAYMENT_METHODS as readonly string[]).includes(input.paymentMethod)
       ? input.paymentMethod
@@ -616,6 +680,59 @@ export async function createPosOrder(
         quantity: line.quantity,
         configurationData: null,
         unitCount: null,
+      });
+      continue;
+    }
+
+    if (line.kind === "counter_tier") {
+      if (!Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 99) {
+        return { ok: false, error: "Invalid quantity." };
+      }
+      if (!Number.isInteger(line.unitCount) || line.unitCount < 1) {
+        return { ok: false, error: "Invalid option." };
+      }
+      const [tp] = await db
+        .select({
+          name: products.name,
+          slug: products.slug,
+          images: products.images,
+          thumbnailIndex: products.thumbnailIndex,
+          priceTiers: products.priceTiers,
+          unitField: products.unitField,
+        })
+        .from(products)
+        .where(eq(products.id, line.productId))
+        .limit(1);
+      if (!tp) return { ok: false, error: `Product ${line.productId} not found.` };
+      const tierPrice = ensureTiers(tp.priceTiers)[String(line.unitCount)];
+      if (typeof tierPrice !== "number") {
+        return { ok: false, error: `"${tp.name}" has no price for ${line.unitCount}.` };
+      }
+      let tImage: string | null = null;
+      try {
+        const raw = typeof tp.images === "string" ? JSON.parse(tp.images as string) : tp.images;
+        const arr = Array.isArray(raw) ? raw : [];
+        const entry = arr[typeof tp.thumbnailIndex === "number" ? tp.thumbnailIndex : 0] ?? arr[0];
+        if (typeof entry === "string") tImage = entry;
+        else if (entry && typeof entry === "object" && "url" in entry) tImage = (entry as { url: string }).url;
+      } catch {
+        tImage = null;
+      }
+      const noun = tp.unitField === "name" ? "letter" : "keycap";
+      resolvedLines.push({
+        productId: line.productId,
+        variantId: "manual",
+        productName: tp.name,
+        productSlug: tp.slug,
+        productImage: tImage,
+        variantLabel:
+          Object.keys(ensureTiers(tp.priceTiers)).length > 1
+            ? `${line.unitCount} ${noun}${line.unitCount === 1 ? "" : "s"}`
+            : null,
+        unitPrice: tierPrice,
+        quantity: line.quantity,
+        configurationData: null,
+        unitCount: line.unitCount,
       });
       continue;
     }
@@ -1072,7 +1189,7 @@ export async function createPosOrder(
 
   // ── Step 6: Generate IDs ─────────────────────────────────────────────────
 
-  const orderId = randomUUID();
+  const orderId = input.orderId ?? randomUUID();
   const orderNumber = formatOrderNumber(orderId);
 
   // Sentinel email when admin doesn't supply one
@@ -1087,12 +1204,14 @@ export async function createPosOrder(
     await db.transaction(async (tx) => {
       // Resolve (find-or-create) a customer user row so the order is attributed
       // to the real customer, not the admin (REQ-1, REQ-4).
-      const customerUserId = await resolvePosCustomerId(tx, {
-        customerEmail,
-        name: customer.name,
-        phone: customer.phone,
-        adminUserId: session.user.id,
-      });
+      const customerUserId = input.counterSale
+        ? await resolveCounterCustomerId(tx)
+        : await resolvePosCustomerId(tx, {
+            customerEmail,
+            name: customer.name,
+            phone: customer.phone,
+            adminUserId: session.user.id,
+          });
 
       // Insert orders row. paymentMethod comes from the POS picker (where the
       // money goes); null when the admin has not decided yet (old D-21 default).
