@@ -40,6 +40,13 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
+        // @3dninjaz.local is reserved for system and walk-in rows created by the POS.
+        // Nobody can sign up with it (would let them own the shared counter customer).
+        before: async (user) => {
+          if (typeof user.email === "string" && user.email.trim().toLowerCase().endsWith("@3dninjaz.local")) {
+            return false;
+          }
+        },
         after: async (user) => {
           // Welcome email
           try {
