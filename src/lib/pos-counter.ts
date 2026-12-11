@@ -156,6 +156,15 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
     } else return { ok: false, error: "Invalid line." };
   }
 
+  // The client id doubles as the order id. A retry of OUR sale is fine; an id that
+  // belongs to any other order must never be touched.
+  const [existing] = await db
+    .select({ id: orders.id, name: orders.shippingName, total: orders.totalAmount })
+    .from(orders)
+    .where(eq(orders.id, input.id))
+    .limit(1);
+  if (existing && existing.name !== COUNTER_NAME) return { ok: false, error: "Invalid sale id." };
+
   const res = await createPosOrder({
     orderId: input.id,
     counterSale: true,
@@ -171,7 +180,7 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
   await db
     .update(orders)
     .set({ status: "delivered", amountPaid: sql`${orders.totalAmount}` })
-    .where(and(eq(orders.id, res.orderId), inArray(orders.status, ["pending", "paid"])));
+    .where(and(eq(orders.id, res.orderId), eq(orders.shippingName, COUNTER_NAME), inArray(orders.status, ["pending", "paid"])));
 
   const [o] = await db.select({ total: orders.totalAmount }).from(orders).where(eq(orders.id, res.orderId)).limit(1);
   return { ok: true, orderId: res.orderId, orderNumber: res.orderNumber, total: Number(o?.total ?? 0) };
