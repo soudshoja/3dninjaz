@@ -11,6 +11,7 @@ import { pickImage } from "@/lib/image-manifest";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/accounting-types";
 import { storeDateParts } from "@/lib/format";
 import { clampClientTime, ensurePosEvent, isUuid } from "@/lib/pos-events";
+import { inTillContext } from "@/lib/pos-device";
 
 /** Shown as the customer name on counter-sale orders; also how Today finds them. */
 export const COUNTER_NAME = "Counter sale";
@@ -252,14 +253,23 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
   return { ok: true, orderId: res.orderId, orderNumber: res.orderNumber, total: Number(o?.total ?? 0) };
 }
 
+/**
+ * A till device (no admin login) may only add a number or send a receipt for a
+ * sale of the last few days: the till's own queue never holds older ones.
+ */
+const TILL_SALE_WINDOW_MS = 8 * 24 * 3600 * 1000;
+function tillMayTouch(createdAt: Date): boolean {
+  return !inTillContext() || Date.now() - createdAt.getTime() <= TILL_SALE_WINDOW_MS;
+}
+
 /** Keep the customer's number on a counter sale (no message is sent). */
 export async function saveCounterPhone(orderId: string, phone: string): Promise<{ ok: true } | { ok: false; error: string }> {
   const msisdn = normalizeMsisdn(phone);
   if (!msisdn) return { ok: false, error: "That phone number does not look right." };
   const ownerId = await counterUserId();
   if (!ownerId) return { ok: false, error: "Sale not found." };
-  const [o] = await db.select({ id: orders.id }).from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, ownerId))).limit(1);
-  if (!o) return { ok: false, error: "Sale not found." };
+  const [o] = await db.select({ id: orders.id, createdAt: orders.createdAt }).from(orders).where(and(eq(orders.id, orderId), eq(orders.userId, ownerId))).limit(1);
+  if (!o || !tillMayTouch(o.createdAt)) return { ok: false, error: "Sale not found." };
   await db.update(orders).set({ shippingPhone: msisdn }).where(and(eq(orders.id, orderId), eq(orders.userId, ownerId)));
   return { ok: true };
 }
@@ -269,11 +279,11 @@ export async function sendCounterReceipt(orderId: string, phone: string): Promis
   if (!msisdn) return { ok: false, error: "That phone number does not look right." };
   const ownerId = await counterUserId();
   const [o] = await db
-    .select({ id: orders.id, userId: orders.userId })
+    .select({ id: orders.id, userId: orders.userId, createdAt: orders.createdAt })
     .from(orders)
     .where(eq(orders.id, orderId))
     .limit(1);
-  if (!o || !ownerId || o.userId !== ownerId) return { ok: false, error: "Sale not found." };
+  if (!o || !ownerId || o.userId !== ownerId || !tillMayTouch(o.createdAt)) return { ok: false, error: "Sale not found." };
   await db.update(orders).set({ shippingPhone: msisdn }).where(eq(orders.id, orderId));
   return sendInvoiceViaWhatsApp(orderId);
 }
