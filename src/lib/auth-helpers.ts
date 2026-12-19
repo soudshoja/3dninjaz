@@ -7,11 +7,23 @@ import { user as userTable } from "@/lib/db/schema";
 import { inTillContext } from "@/lib/pos-device";
 
 type AdminSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
-/** Stand-in for the till device link. Its id matches no user row on purpose. */
+/** Stand-in for the till device link. Not an admin, and its id matches no user row on purpose. */
 const TILL_SESSION = {
-  user: { id: "pos-till-device", name: "POS till", email: "", role: "admin" },
+  user: { id: "pos-till-device", name: "POS till", email: "", role: "till" },
   session: { id: "pos-till-device", userId: "pos-till-device" },
 } as unknown as AdminSession;
+
+/**
+ * For the two actions the counter till itself needs (ring up a counter sale,
+ * send its receipt) and nothing else. Accepts an admin session, or a registered
+ * till device (see src/lib/pos-device.ts): that context is entered only by the
+ * /api/pos handlers after they check the device cookie, a request cannot set it.
+ * Everything else keeps using requireAdmin(), which a till device never passes.
+ */
+export async function requireAdminOrTill() {
+  if (inTillContext()) return TILL_SESSION;
+  return requireAdmin();
+}
 
 /**
  * Throws if the current request is not an authenticated admin. Every server
@@ -20,10 +32,6 @@ const TILL_SESSION = {
  * so we verify the session role on every handler.
  */
 export async function requireAdmin() {
-  // A registered till device doing till work (see src/lib/pos-device.ts). The
-  // context is entered only by the /api/pos handlers after they check the
-  // device cookie; a request can never set it. It carries no real user.
-  if (inTillContext()) return TILL_SESSION;
   const session = await auth.api.getSession({ headers: await headers() });
   const userWithRole = session?.user as unknown as { role: string } | undefined;
   if (!session || userWithRole?.role !== "admin") {

@@ -7,6 +7,8 @@ export const metadata: Metadata = {
   // The manifest link is added by the till itself (pos-app.tsx): a linked device
   // needs its own start address, and React would undo a change to a tag it owns.
   robots: { index: false, follow: false },
+  // The till's address can carry its device token: never send it to another site.
+  referrer: "no-referrer",
   formatDetection: { telephone: false },
   appleWebApp: { capable: true, title: "Ninjaz POS", statusBarStyle: "black-translucent" },
   icons: { icon: "/pos-icons/icon-192.png", apple: "/pos-icons/apple-touch-icon.png" },

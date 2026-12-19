@@ -14,7 +14,7 @@ import {
 import { and, asc, desc, eq, inArray, like, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { inTillContext } from "@/lib/pos-device";
-import { requireAdmin } from "@/lib/auth-helpers";
+import { requireAdmin, requireAdminOrTill } from "@/lib/auth-helpers";
 import { revalidatePath } from "next/cache";
 import { formatOrderNumber } from "@/lib/orders";
 import { assertValidTransition } from "@/lib/orders";
@@ -621,7 +621,7 @@ function parseConfigValues(
 export async function createPosOrder(
   input: PosOrderInput,
 ): Promise<CreatePosOrderResult> {
-  const session = await requireAdmin();
+  const session = await requireAdminOrTill();
   // The till device link may ring up counter sales and nothing else.
   if (inTillContext() && !input.counterSale) return { ok: false, error: "Forbidden" };
 

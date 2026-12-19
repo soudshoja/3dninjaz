@@ -1,13 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { isDeviceKey } from "@/lib/pos-device";
+import { isDeviceCookie } from "@/lib/pos-device";
 
 // Installed-app manifest for the counter till. A route handler (not the manifest.ts
 // convention) because Next only serves that convention at the app root.
 export function GET(req: NextRequest) {
   // A registered device installs the app with its link inside, because an app
   // added to the iPad home screen starts with empty storage and no cookies.
-  const k = req.nextUrl.searchParams.get("k");
-  const start = k && isDeviceKey(k) ? `/pos?k=${encodeURIComponent(k)}` : "/pos";
+  // It carries the device token, never the owner's key.
+  const d = req.nextUrl.searchParams.get("d");
+  const start = d && isDeviceCookie(d) ? `/pos?d=${encodeURIComponent(d)}` : "/pos";
   return NextResponse.json(
     {
       name: "3D Ninjaz POS",

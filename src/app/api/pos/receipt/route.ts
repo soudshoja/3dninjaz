@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { guarded, NO_STORE } from "../guard";
 import { saveCounterPhone, sendCounterReceipt } from "@/lib/pos-counter";
+import { inTillContext, tillReceiptAllowed } from "@/lib/pos-device";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,9 @@ export function POST(req: NextRequest) {
     }
     if (!body?.orderId || !body?.phone) return NextResponse.json({ ok: false, error: "Missing phone." }, { status: 422, headers: NO_STORE });
     try {
+      if (body.send !== false && inTillContext() && !tillReceiptAllowed()) {
+        return NextResponse.json({ ok: false, error: "Too many receipts this hour. Try again later." }, { status: 422, headers: NO_STORE });
+      }
       // send: false keeps the number with the sale and sends nothing.
       const r = body.send === false
         ? await saveCounterPhone(String(body.orderId), String(body.phone))
