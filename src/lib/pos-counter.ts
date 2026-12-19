@@ -17,7 +17,9 @@ import { inTillContext } from "@/lib/pos-device";
 export const COUNTER_NAME = "Counter sale";
 const COUNTER_EMAIL = "counter-sales@3dninjaz.local";
 /** Names the counter till offers. Widen this to add products to the till. */
-const COUNTER_RANGE = /lunch\s*box|bento|keyboard/i;
+// Keyboard clickers are sold from the bazaar price list below (the sign's
+// prices differ from the store's), so the store products are not offered here.
+const COUNTER_RANGE = /lunch\s*box|bento/i;
 
 /**
  * Bazaar price-list items that are sold at the counter only and are not store
@@ -27,6 +29,11 @@ const COUNTER_RANGE = /lunch\s*box|bento|keyboard/i;
  * these under the event's costs in Accounting.
  */
 const COUNTER_PRICE_LIST: CounterProduct[] = [
+  {
+    // Clicker Price List sign: 3 slot RM11, then RM2 per extra slot, up to 8.
+    id: "till:clicker", name: "Clicker", image: null, mode: "deal", price: null, category: "Clicker",
+    options: [3, 4, 5, 6, 7, 8].map((n) => ({ key: String(n), label: `${n} slot`, price: 5 + 2 * n, lineName: `Clicker ${n} slot` })),
+  },
   {
     id: "till:bento", name: "Bento", image: "/pos-icons/bento.webp", mode: "deal", price: null, category: "Bento",
     options: [
