@@ -32,21 +32,39 @@ const dateMY = (ms: number | string) =>
   new Date(ms).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short" });
 const newId = () => crypto.randomUUID();
 
-/** The owner's private till link carries ?k=<key>. It is kept on the device so the till never asks for a login. */
-async function deviceKey(): Promise<string | null> {
+/**
+ * The owner's private link (/pos?k=<key>) registers this device once. The store
+ * answers with a device token; the till keeps that and never the key. The address
+ * is swapped to carry the token, because an app added to the iPad home screen
+ * starts with empty storage and no cookies and has only its start address.
+ */
+function swapAddress(token: string) {
   try {
-    const k = new URLSearchParams(window.location.search).get("k");
-    if (k) { void setMeta("deviceKey", k); return k; }
+    history.replaceState(null, "", `/pos?d=${encodeURIComponent(token)}`);
+    let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+    if (!link) { link = document.createElement("link"); link.rel = "manifest"; document.head.appendChild(link); }
+    link.href = `/pos/manifest.webmanifest?d=${encodeURIComponent(token)}`;
+  } catch { /* no DOM */ }
+}
+async function deviceToken(): Promise<string | null> {
+  try {
+    const d = new URLSearchParams(window.location.search).get("d");
+    if (d) { void setMeta("deviceToken", d); return d; }
   } catch { /* no URL access */ }
-  return (await getMeta<string>("deviceKey")) ?? null;
+  return (await getMeta<string>("deviceToken")) ?? null;
 }
 /** Register this device with the store. False when there is no link, it is wrong, or there is no signal. */
 async function registerDevice(): Promise<boolean> {
-  const key = await deviceKey();
-  if (!key) return false;
+  let key: string | null = null;
+  try { key = new URLSearchParams(window.location.search).get("k"); } catch { /* no URL access */ }
+  const token = key ? null : await deviceToken();
+  if (!key && !token) return false;
   try {
-    const r = await fetch("/api/pos/device", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ key }) });
-    return r.ok;
+    const r = await fetch("/api/pos/device", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(key ? { key } : { token }) });
+    if (!r.ok) return false;
+    const j = (await r.json().catch(() => null)) as { token?: string } | null;
+    if (j?.token) { await setMeta("deviceToken", j.token); swapAddress(j.token); }
+    return true;
   } catch { return false; }
 }
 /**
@@ -128,10 +146,10 @@ export function PosApp() {
     window.addEventListener("beforeinstallprompt", onPrompt);
     window.addEventListener("appinstalled", onInstalled);
     // The installed app must start from this device's own link (it starts with no cookies).
-    void deviceKey().then((k) => {
-      let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
-      if (!link) { link = document.createElement("link"); link.rel = "manifest"; document.head.appendChild(link); }
-      link.href = k ? `/pos/manifest.webmanifest?k=${encodeURIComponent(k)}` : "/pos/manifest.webmanifest";
+    void deviceToken().then((t) => {
+      if (t) { swapAddress(t); return; }
+      if (document.querySelector('link[rel="manifest"]')) return;
+      const link = document.createElement("link"); link.rel = "manifest"; link.href = "/pos/manifest.webmanifest"; document.head.appendChild(link);
     });
     return () => { window.removeEventListener("beforeinstallprompt", onPrompt); window.removeEventListener("appinstalled", onInstalled); };
   }, []);

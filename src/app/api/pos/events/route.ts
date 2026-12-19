@@ -25,6 +25,8 @@ export function POST(req: NextRequest) {
       if (!body || typeof body !== "object") throw new Error("not an object");
       // Only Accounting may rename an event the store already has.
       delete (body as { rename?: unknown }).rename;
+      // The till may end an event. Only Accounting may reopen one.
+      if (body.closedAt == null) delete (body as { closedAt?: unknown }).closedAt;
     } catch {
       return NextResponse.json({ ok: false, error: "Bad request." }, { status: 400, headers: NO_STORE });
     }
