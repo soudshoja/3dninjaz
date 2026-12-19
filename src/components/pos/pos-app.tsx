@@ -623,7 +623,8 @@ export function PosApp() {
 function FocusView({ products, qtyFor, flash, cart, onAdd, onStep, onCustom }: { products: CounterProduct[]; qtyFor: (pid: string, key?: string) => number; flash: string | null; cart: CartLine[]; onAdd: (p: CounterProduct, key: string) => void; onStep: (k: string, d: number) => void; onCustom: () => void }) {
   // Keyboard clickers first (the ones with a count to pick), then the single-price ones.
   // Store products first, then the till-only price list.
-  const rank = (p: CounterProduct) => (p.mode === "deal" ? 2 : p.mode === "single" ? 1 : 0);
+  // The clicker is what sells most: it goes first.
+  const rank = (p: CounterProduct) => (p.id === "till:clicker" ? -1 : p.mode === "deal" ? 2 : p.mode === "single" ? 1 : 0);
   const sorted = [...products].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   return (
     <div className="focus-list">
