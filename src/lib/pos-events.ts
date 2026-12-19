@@ -32,7 +32,8 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function clampClientTime(ms: unknown, now = Date.now()): Date | null {
   const n = typeof ms === "number" ? ms : Number(ms);
   if (!Number.isFinite(n) || n <= 0) return null;
-  const min = now - 60 * 24 * 3600 * 1000;
+  // A till can be offline for a whole event, not for months: a week is the limit.
+  const min = now - 7 * 24 * 3600 * 1000;
   return new Date(Math.min(now, Math.max(min, n)));
 }
 
