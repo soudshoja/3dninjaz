@@ -4,7 +4,8 @@ import "./pos.css";
 export const metadata: Metadata = {
   title: "Ninjaz POS",
   applicationName: "Ninjaz POS",
-  manifest: "/pos/manifest.webmanifest",
+  // The manifest link is added by the till itself (pos-app.tsx): a linked device
+  // needs its own start address, and React would undo a change to a tag it owns.
   robots: { index: false, follow: false },
   formatDetection: { telephone: false },
   appleWebApp: { capable: true, title: "Ninjaz POS", statusBarStyle: "black-translucent" },
