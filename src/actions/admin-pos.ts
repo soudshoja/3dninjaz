@@ -13,6 +13,7 @@ import {
 } from "@/lib/db/schema";
 import { and, asc, desc, eq, inArray, like, ne, or, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { inTillContext } from "@/lib/pos-device";
 import { requireAdmin } from "@/lib/auth-helpers";
 import { revalidatePath } from "next/cache";
 import { formatOrderNumber } from "@/lib/orders";
@@ -621,6 +622,8 @@ export async function createPosOrder(
   input: PosOrderInput,
 ): Promise<CreatePosOrderResult> {
   const session = await requireAdmin();
+  // The till device link may ring up counter sales and nothing else.
+  if (inTillContext() && !input.counterSale) return { ok: false, error: "Forbidden" };
 
   const { lines, customer, shippingOverride, couponCode, shippingCourier, handDelivery } = input;
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

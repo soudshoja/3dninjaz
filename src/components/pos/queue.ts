@@ -21,8 +21,25 @@ export type StoredSale = {
   error?: string;
   phone?: string; // E.164-ish digits typed at the till
   receipt: "none" | "queued" | "sent" | "failed";
+  /** The number is kept with the sale even when no receipt is sent. */
+  contact?: "queued" | "saved";
   receiptError?: string;
+  /** The event the till was open for when this was rung up (none = shop counter). */
+  eventId?: string;
+  eventName?: string;
+  eventStartedAt?: number;
 };
+
+/** What the till is open for. Kept on the device so it survives a restart with no signal. */
+export type TillSession =
+  | { mode: "shop" }
+  | { mode: "event"; id: string; name: string; place: string | null; startedAt: number };
+
+/** An event change waiting to reach the store (start, rename, end, reopen). */
+export type EventOp = { id: string; name: string; place?: string | null; startedAt?: number; closedAt?: number | null };
+
+/** An event as the store knows it, with what it has taken. */
+export type EventRow = { id: string; name: string; place: string | null; startedAt: string; closedAt: string | null; sales: number; saleCount: number };
 
 const DB = "ninjaz-pos";
 let memSales = new Map<string, StoredSale>();

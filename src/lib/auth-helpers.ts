@@ -4,6 +4,14 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { user as userTable } from "@/lib/db/schema";
+import { inTillContext } from "@/lib/pos-device";
+
+type AdminSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
+/** Stand-in for the till device link. Its id matches no user row on purpose. */
+const TILL_SESSION = {
+  user: { id: "pos-till-device", name: "POS till", email: "", role: "admin" },
+  session: { id: "pos-till-device", userId: "pos-till-device" },
+} as unknown as AdminSession;
 
 /**
  * Throws if the current request is not an authenticated admin. Every server
@@ -12,6 +20,10 @@ import { user as userTable } from "@/lib/db/schema";
  * so we verify the session role on every handler.
  */
 export async function requireAdmin() {
+  // A registered till device doing till work (see src/lib/pos-device.ts). The
+  // context is entered only by the /api/pos handlers after they check the
+  // device cookie; a request can never set it. It carries no real user.
+  if (inTillContext()) return TILL_SESSION;
   const session = await auth.api.getSession({ headers: await headers() });
   const userWithRole = session?.user as unknown as { role: string } | undefined;
   if (!session || userWithRole?.role !== "admin") {

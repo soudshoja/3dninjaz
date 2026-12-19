@@ -53,3 +53,24 @@ self.addEventListener("fetch", (e) => {
     );
   }
 });
+
+/* The page tells the worker what it has already loaded (its build files, the
+   product photos). The very first open happens before this worker is in
+   control, so without this the app would need a second online open before it
+   could start with no signal. */
+self.addEventListener("message", (e) => {
+  const d = e.data;
+  if (!d || d.type !== "precache" || !Array.isArray(d.urls)) return;
+  const urls = d.urls.filter((u) => {
+    try {
+      const x = new URL(u, location.origin);
+      return x.origin === location.origin && !x.pathname.startsWith("/api/") &&
+        (x.pathname.startsWith("/_next/static/") || x.pathname.startsWith("/pos-icons/") || x.pathname.startsWith("/uploads/") || x.pathname.startsWith("/_next/image"));
+    } catch { return false; }
+  }).slice(0, 300);
+  e.waitUntil(
+    caches.open(ASSETS).then((c) => Promise.all(urls.map((u) =>
+      c.match(u).then((hit) => hit || fetch(u, { credentials: "same-origin" }).then((res) => { if (res.ok) return c.put(u, res); }).catch(() => {})),
+    ))).then(() => caches.open(SHELL)).then((c) => c.match("/pos").then((hit) => hit || fetch("/pos").then((res) => { if (res.ok) return c.put("/pos", res); }).catch(() => {}))),
+  );
+});
