@@ -4,6 +4,26 @@ import { eq } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { user as userTable } from "@/lib/db/schema";
+import { inTillContext } from "@/lib/pos-device";
+
+type AdminSession = NonNullable<Awaited<ReturnType<typeof auth.api.getSession>>>;
+/** Stand-in for the till device link. Not an admin, and its id matches no user row on purpose. */
+const TILL_SESSION = {
+  user: { id: "pos-till-device", name: "POS till", email: "", role: "till" },
+  session: { id: "pos-till-device", userId: "pos-till-device" },
+} as unknown as AdminSession;
+
+/**
+ * For the two actions the counter till itself needs (ring up a counter sale,
+ * send its receipt) and nothing else. Accepts an admin session, or a registered
+ * till device (see src/lib/pos-device.ts): that context is entered only by the
+ * /api/pos handlers after they check the device cookie, a request cannot set it.
+ * Everything else keeps using requireAdmin(), which a till device never passes.
+ */
+export async function requireAdminOrTill() {
+  if (inTillContext()) return TILL_SESSION;
+  return requireAdmin();
+}
 
 /**
  * Throws if the current request is not an authenticated admin. Every server

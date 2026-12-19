@@ -14,7 +14,7 @@ import {
 } from "@/lib/db/schema";
 import { and, eq, desc, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
-import { requireAdmin } from "@/lib/auth-helpers";
+import { requireAdmin, requireAdminOrTill } from "@/lib/auth-helpers";
 import { MALAYSIAN_STATES } from "@/lib/validators";
 import { hasActiveShipment } from "@/lib/order-editable";
 import { validateCoupon } from "@/actions/coupons";
@@ -1038,7 +1038,9 @@ type SendInvoiceViaWhatsAppResult = { ok: true } | { ok: false; error: string };
 export async function sendInvoiceViaWhatsApp(
   orderId: string,
 ): Promise<SendInvoiceViaWhatsAppResult> {
-  await requireAdmin();
+  // The counter till may send the receipt of its own counter sale (checked by
+  // sendCounterReceipt before it gets here).
+  await requireAdminOrTill();
 
   const [row] = await db
     .select({

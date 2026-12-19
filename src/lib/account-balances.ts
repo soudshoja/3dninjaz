@@ -53,6 +53,8 @@ import type { AccountKey } from "@/lib/accounting-types";
 export type AccountBalancesResult = {
   paypal: number;
   bank: number;
+  /** Touch 'n Go business account. */
+  tng: number;
   cash: number;
   /** Amount owed on the card. Positive = we owe money. */
   creditCard: number;
@@ -67,7 +69,7 @@ export type AccountBalancesResult = {
 };
 
 type Acc = Record<AccountKey, number>;
-const zero = (): Acc => ({ paypal: 0, bank: 0, cash: 0, credit_card: 0 });
+const zero = (): Acc => ({ paypal: 0, bank: 0, tng: 0, cash: 0, credit_card: 0 });
 
 const PAID = sql`CAST(${orders.amountPaid} AS DECIMAL(10,2)) > 0`;
 // Tagged PayPal by hand: no capture id, so PayPal never reported a fee or net.
@@ -99,6 +101,7 @@ export async function getAccountBalances(
       paypalNet: sql<string>`COALESCE(SUM(${PAYPAL_IN_SQL}), 0)`,
       paypalRefunds: sql<string>`COALESCE(SUM(CASE WHEN ${PAYPAL_COUNTED_SQL} THEN ${orders.refundedAmount} ELSE 0 END), 0)`,
       bankNet: sql<string>`COALESCE(SUM(CASE WHEN ${orders.paymentMethod} = 'bank_transfer' AND ${orders.paypalCaptureId} IS NULL THEN ${orders.amountPaid} - ${orders.refundedAmount} ELSE 0 END), 0)`,
+      tngNet: sql<string>`COALESCE(SUM(CASE WHEN ${orders.paymentMethod} = 'tng' AND ${orders.paypalCaptureId} IS NULL THEN ${orders.amountPaid} - ${orders.refundedAmount} ELSE 0 END), 0)`,
       cashNet: sql<string>`COALESCE(SUM(CASE WHEN ${orders.paymentMethod} = 'cash' AND ${orders.paypalCaptureId} IS NULL THEN ${orders.amountPaid} - ${orders.refundedAmount} ELSE 0 END), 0)`,
       netMissing: sql<string>`COALESCE(SUM(CASE WHEN ${CAPTURED_NET_MISSING} THEN 1 ELSE 0 END), 0)`,
       manualPaypal: sql<string>`COALESCE(SUM(CASE WHEN ${MANUAL_PAYPAL_ORDER_SQL} AND ${orders.paypalNet} IS NULL THEN 1 ELSE 0 END), 0)`,
@@ -159,6 +162,7 @@ export async function getAccountBalances(
   const m = zero();
   m.paypal += toNum(ord?.paypalNet) - toNum(ord?.paypalRefunds);
   m.bank += toNum(ord?.bankNet);
+  m.tng += toNum(ord?.tngNet);
   m.cash += toNum(ord?.cashNet);
   for (const r of expRows) {
     // Card charges that went through PayPal never touch the PayPal balance.
@@ -206,6 +210,7 @@ export async function getAccountBalances(
   return {
     paypal: round2(m.paypal),
     bank: round2(m.bank),
+    tng: round2(m.tng),
     cash: round2(m.cash),
     creditCard: round2(-m.credit_card),
     notes,

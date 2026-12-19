@@ -39,12 +39,13 @@ export const EXPENSE_CATEGORY_LABELS: Record<ExpenseCategory, string> = {
   other: "Other",
 };
 
-export const ACCOUNT_KEYS = ["paypal", "bank", "cash", "credit_card"] as const;
+export const ACCOUNT_KEYS = ["paypal", "bank", "tng", "cash", "credit_card"] as const;
 export type AccountKey = (typeof ACCOUNT_KEYS)[number];
 
 export const ACCOUNT_LABELS: Record<AccountKey, string> = {
   paypal: "PayPal",
   bank: "Bank",
+  tng: "Touch 'n Go",
   cash: "Cash",
   credit_card: "Credit card",
 };
@@ -73,12 +74,13 @@ export const INCOME_KIND_LABELS: Record<IncomeKind, string> = {
 /** Kinds that count towards profit. capital_* is funding and never does. */
 export const PROFIT_INCOME_KINDS = ["project", "event", "other"] as const satisfies readonly IncomeKind[];
 
-export const PAYMENT_METHODS = ["paypal", "bank_transfer", "cash", "other"] as const;
+export const PAYMENT_METHODS = ["paypal", "bank_transfer", "tng", "cash", "other"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
   paypal: "PayPal",
   bank_transfer: "Bank transfer",
+  tng: "Touch 'n Go",
   cash: "Cash",
   other: "Other",
 };

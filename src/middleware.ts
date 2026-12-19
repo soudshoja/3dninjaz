@@ -20,6 +20,9 @@ import { NextResponse, type NextRequest } from "next/server";
 
 const ALLOWLIST_PREFIXES = [
   "/admin",
+  "/pos",
+  "/pos-sw.js",
+  "/pos-icons",
   "/api/paypal/webhook",
   "/api/webhooks/delyva",
   "/api/health",

@@ -535,7 +535,7 @@ export const orders = mysqlTable("orders", {
   // Phase 20 (20-01) — payment method used (NULL for legacy rows, 'paypal' for
   // existing captured orders after back-fill in scripts/phase20-migrate.cjs).
   // D-21: set at status-transition time by the checkout/slip-upload actions.
-  paymentMethod: mysqlEnum("payment_method", ["paypal", "bank_transfer", "cash", "other"]),
+  paymentMethod: mysqlEnum("payment_method", ["paypal", "bank_transfer", "cash", "other", "tng"]),
   // Money (MYR) — decimal(10,2) stores up to 99,999,999.99
   subtotal: decimal("subtotal", { precision: 10, scale: 2 }).notNull(),
   shippingCost: decimal("shipping_cost", { precision: 10, scale: 2 })
@@ -612,6 +612,9 @@ export const orders = mysqlTable("orders", {
   // independent of payment status. NULL = not in production; a timestamp = the
   // moment the admin added it. Drives the Keychain batches view.
   productionAddedAt: timestamp("production_added_at"),
+  // POS events (2026-12): the bazaar / fair / pop-up a counter sale was rung up
+  // at. NULL = ordinary sale. No FK: a sale can sync before its event row.
+  posEventId: varchar("pos_event_id", { length: 36 }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow().onUpdateNow(),
 });
@@ -2478,7 +2481,7 @@ export const expenseCategoryValues = [
 ] as const;
 
 // Accounting v2: credit_card added. Order matches the DDL enum.
-export const accountValues = ["paypal", "bank", "cash", "credit_card"] as const;
+export const accountValues = ["paypal", "bank", "cash", "credit_card", "tng"] as const;
 
 export const bankMatchValues = ["unchecked", "matched", "check", "not_found"] as const;
 
@@ -2514,6 +2517,9 @@ export const expenses = mysqlTable(
     amountOriginal: decimal("amount_original", { precision: 12, scale: 2 }),
     fxRate: decimal("fx_rate", { precision: 14, scale: 8 }),
     projectTag: varchar("project_tag", { length: 64 }),
+    // POS events (2026-12): a cost that belongs to one event (stall fee,
+    // transport). Still an ordinary expense everywhere else.
+    posEventId: varchar("pos_event_id", { length: 36 }),
     bankMatch: mysqlEnum("bank_match", bankMatchValues).notNull().default("unchecked"),
     bankAmount: decimal("bank_amount", { precision: 10, scale: 2 }),
     externalRef: varchar("external_ref", { length: 100 }),
@@ -2531,6 +2537,27 @@ export const expenses = mysqlTable(
     importKeyUq: unique("uq_expenses_import_key").on(t.importKey),
   }),
 );
+
+/**
+ * POS events (2026-12). A bazaar, fair or pop-up the counter till was opened
+ * for. The id is a UUID made ON THE TILL so an event can be started with no
+ * signal; the row is created when the till next reaches the store. Sales point
+ * at it through orders.pos_event_id, costs through expenses.pos_event_id.
+ */
+export const posEvents = mysqlTable(
+  "pos_events",
+  {
+    id: varchar("id", { length: 36 }).primaryKey(),
+    name: varchar("name", { length: 80 }).notNull(),
+    place: varchar("place", { length: 120 }),
+    startedAt: timestamp("started_at").notNull().defaultNow(),
+    closedAt: timestamp("closed_at"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow().onUpdateNow(),
+  },
+  (t) => ({ startedIdx: index("idx_pos_events_started").on(t.startedAt) }),
+);
+export type PosEvent = typeof posEvents.$inferSelect;
 
 export const assets = mysqlTable(
   "assets",
@@ -2647,7 +2674,7 @@ export const payouts = mysqlTable(
     fromAccount: mysqlEnum("from_account", accountValues).notNull().default("paypal"),
     // Money leaves `fromAccount` and lands here. Gives the destination balance
     // an inflow source. Enum order matches the DDL (bank, cash, credit_card, paypal).
-    paidInto: mysqlEnum("paid_into", ["bank", "cash", "credit_card", "paypal"]).notNull().default("bank"),
+    paidInto: mysqlEnum("paid_into", ["bank", "cash", "credit_card", "paypal", "tng"]).notNull().default("bank"),
     note: varchar("note", { length: 500 }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow().onUpdateNow(),
