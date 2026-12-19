@@ -365,3 +365,131 @@ button.tile:active { transform: scale(.97); }
   .pos-root .fchip b { font-size: 24px; }
 }
 .pos-root .fcard:not(.single) { align-items: start; }
+
+/* ---------- installed on iPad: keep the top bar clear of the status bar (the shorthand above reset it) ---------- */
+.pos-root .top { padding-top: env(safe-area-inset-top, 0px); }
+/* The bottom bar is fixed under 900px: leave room for it and the home indicator. */
+@media (max-width: 899px) { .pos-root .main { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); } .pos-root .app.other .main { padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); } }
+
+/* ---------- events: what the till is open for ---------- */
+.pos-root .evbar {
+  width: 100%; max-width: 920px; margin: 0 auto 12px; min-height: 64px; padding: 10px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 12px;
+  background: var(--card); border: 2px solid var(--line); border-radius: 20px; text-align: left; transition: transform .12s var(--ease), border-color .15s var(--ease);
+}
+.pos-root .evbar:active { transform: scale(.985); }
+.pos-root .evbar:focus-visible, .pos-root .ot-shop:focus-visible, .pos-root .ot-list button:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.pos-root .evbar.on { border-color: var(--ink); }
+.pos-root .evbar > svg { width: 24px; height: 24px; flex: none; }
+.pos-root .evbar .evc { width: 20px; height: 20px; color: var(--muted); }
+.pos-root .evn { min-width: 0; display: grid; gap: 1px; }
+.pos-root .evn b { font: 400 17px/1.2 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pos-root .evn small, .pos-root .evt small { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pos-root .evt { display: grid; justify-items: end; gap: 1px; }
+.pos-root .evt strong { font: 400 20px/1.1 var(--display); color: var(--green-dk); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-root .app.focus .evbar { max-width: 920px; }
+
+.pos-root .opentill { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+.pos-root .ot-h { background: var(--ink); color: #fff; display: flex; align-items: center; gap: 12px; min-height: 60px; padding: env(safe-area-inset-top, 0px) 16px 0; box-sizing: content-box; }
+.pos-root .ot-h .brand span { opacity: .7; }
+.pos-root .ot-conn { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.8); min-width: 0; }
+.pos-root .ot-conn i { width: 9px; height: 9px; border-radius: 50%; background: var(--green); flex: none; }
+.pos-root .ot-body { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 20px 16px calc(24px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 14px; align-content: start; grid-template-columns: minmax(0, 1fr); width: 100%; max-width: 1040px; margin: 0 auto; }
+.pos-root .ot-side { display: grid; gap: 14px; align-content: start; }
+.pos-root .ot-card { background: var(--card); border: 2px solid var(--line); border-radius: 24px; padding: 20px; display: grid; gap: 14px; }
+.pos-root .ot-card h1 { margin: 0; font: 400 26px/1.15 var(--display); }
+.pos-root .ot-card h2 { margin: 0; font: 400 18px/1.2 var(--display); }
+.pos-root .ot-card p { margin: 0; color: var(--muted); max-width: 52ch; }
+.pos-root .ot-card .charge { min-height: 60px; font-size: 19px; }
+.pos-root .ot-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pos-root .ot-list button, .pos-root .ot-shop {
+  width: 100%; min-height: 64px; padding: 10px 14px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; text-align: left;
+  border: 2px solid var(--line); border-radius: 18px; background: var(--bg); transition: transform .12s var(--ease), border-color .15s var(--ease);
+}
+.pos-root .ot-shop { background: var(--card); border-style: dashed; border-color: var(--muted); }
+.pos-root .ot-list button:active, .pos-root .ot-shop:active { transform: scale(.985); }
+.pos-root .ot-list svg, .pos-root .ot-shop svg { width: 22px; height: 22px; }
+.pos-root .ot-list span, .pos-root .ot-shop span { display: grid; gap: 1px; min-width: 0; }
+.pos-root .ot-list b, .pos-root .ot-shop b { font: 400 16px/1.2 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pos-root .ot-list small, .pos-root .ot-shop small { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pos-root .ot-list .amt { justify-items: end; }
+.pos-root .ot-list .amt strong { font: 400 17px/1.1 var(--display); font-variant-numeric: tabular-nums; }
+@media (min-width: 900px) { .pos-root .ot-body { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); padding-top: 28px; } }
+@media (max-width: 719px) {
+  .pos-root .ot-h { padding-left: 12px; padding-right: 12px; }
+  .pos-root .ot-conn { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pos-root .ot-card { padding: 16px; border-radius: 22px; }
+  .pos-root .ot-card h1 { font-size: 23px; }
+  .pos-root .evbar { padding: 8px 12px; gap: 10px; min-height: 60px; }
+  .pos-root .evt strong { font-size: 18px; }
+}
+
+.pos-root .ev-sub { margin: 0; color: var(--muted); font-weight: 600; }
+.pos-root .ev-note { margin: 0; color: var(--muted); font-size: 14px; }
+.pos-root .ev-k { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.pos-root .ev-k .kpi { background: var(--bg); }
+.pos-root .ev-k .kpi strong { font-size: 24px; }
+.pos-root .sm.wide { width: 100%; min-height: 52px; justify-content: center; font-size: 15px; }
+.pos-root .sm.end { border-color: var(--danger); color: var(--danger); }
+.pos-root .sm.end.arm { background: var(--danger); color: #fff; }
+
+/* Phone: the top bar has room for the tabs and the sync state only. Sign out lives in the event sheet. */
+.pos-root .ev-out { display: none; }
+@media (max-width: 719px) {
+  .pos-root .top .signout { display: none; }
+  .pos-root .ev-out { display: inline-flex; }
+  .pos-root .syncpill { white-space: nowrap; }
+  .pos-root .conn { min-width: 0; }
+}
+@media (max-width: 419px) { .pos-root .syncpill span { display: none; } }
+
+/* ---------- phone fit (iPhone 15 Pro Max and smaller): the whole payment fits one screen ---------- */
+.pos-root .tk-h h2 span { white-space: nowrap; }
+@media (max-width: 719px) {
+  /* Three ways to pay sit in one row, so the keypad and the confirm button stay in view. */
+  .pos-root .methods { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pos-root .method { min-height: 72px; padding: 8px 6px; flex-direction: column; justify-content: center; gap: 4px; text-align: center; font-size: 14px; line-height: 1.15; }
+  .pos-root .method small { display: none; }
+  .pos-root .method svg { width: 24px; height: 24px; }
+  .pos-root .due { padding: 10px 16px; }
+  .pos-root .due strong { font-size: 34px; }
+  .pos-root .tender, .pos-root .tl, .pos-root .tr { gap: 10px; }
+  .pos-root .pad button { min-height: 50px; }
+  .pos-root .quick button { min-height: 44px; }
+  .pos-root .disp { padding: 8px 16px; }
+  .pos-root .change { padding: 10px 16px; }
+  .pos-root .qrbox .qrph, .pos-root .qrbox img { max-width: 168px !important; }
+  .pos-root .steps { font-size: 15px; gap: 6px; }
+  /* The button that finishes the sale never scrolls out of reach. */
+  .pos-root .sheet .confirm { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 5px 0 var(--green-dk), 0 -8px 0 4px var(--card); }
+  .pos-root .sheet .confirm:active { box-shadow: 0 1px 0 var(--green-dk), 0 -8px 0 4px var(--card); }
+  .pos-root .sheet .confirm[disabled] { opacity: 1; background: color-mix(in srgb, var(--green) 40%, var(--card)); color: color-mix(in srgb, var(--ink) 45%, var(--card)); box-shadow: 0 -8px 0 4px var(--card); }
+}
+
+/* ---------- till-only price list (no photo): the name and its prices use the full card ---------- */
+.pos-root .fcard.nophoto { grid-template-columns: minmax(0, 1fr); }
+.pos-root .fchips.deal { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+.pos-root .fchips.deal .fchip b { font-size: 19px; line-height: 1.1; }
+@media (max-width: 719px) {
+  .pos-root .fcard.nophoto { grid-template-columns: minmax(0, 1fr); }
+  .pos-root .fchips.deal { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .pos-root .fchips.deal .fchip b { font-size: 17px; }
+}
+
+/* ---------- install as an app ---------- */
+.pos-root .banner .bbtns { display: inline-flex; gap: 8px; flex: none; }
+.pos-root .banner button { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pos-root .banner button.solid { background: var(--ink); color: #fff; }
+.pos-root .banner button svg { width: 18px; height: 18px; }
+.pos-root .evbar + .banner, .pos-root .banner { max-width: 920px; margin-left: auto; margin-right: auto; }
+.pos-root .ot-install { border-style: solid; border-color: var(--line); }
+.pos-root .sm svg { width: 18px; height: 18px; }
+.pos-root .inst { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pos-root .inst li { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; padding: 10px 12px; border-radius: 16px; background: var(--bg); font-size: 16px; }
+.pos-root .inst li svg { width: 26px; height: 26px; justify-self: center; color: var(--blue-dk); }
+.pos-root .inst b { font-weight: 700; }
+@media (max-width: 559px) {
+  .pos-root .banner { flex-direction: column; align-items: stretch; }
+  .pos-root .banner .bbtns { justify-content: flex-end; }
+}
+
+.pos-root .ph-note { margin: 0; font-size: 14px; color: var(--muted, #475569); text-align: center; }

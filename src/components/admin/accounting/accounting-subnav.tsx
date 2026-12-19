@@ -9,6 +9,7 @@ const ITEMS: { href: string; label: string }[] = [
   { href: "/admin/accounting", label: "Overview" },
   { href: "/admin/accounting/summary", label: "Summary" },
   { href: "/admin/accounting/sales", label: "Sales" },
+  { href: "/admin/accounting/events", label: "Events" },
   { href: "/admin/accounting/expenses", label: "Expenses" },
   { href: "/admin/accounting/income", label: "Income" },
   { href: "/admin/accounting/assets", label: "Assets" },

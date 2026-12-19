@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Banknote, Check, Delete, FileText, Landmark, LayoutGrid, MousePointerClick,
-  Pause, Plus, QrCode, Send, Tag, Keyboard, X, History,
+  Pause, Plus, QrCode, Send, Tag, Keyboard, X, History, CalendarDays, ChevronRight, Store, Download, Share, SquarePlus,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import type { CounterProduct } from "@/lib/pos-counter-types";
-import { allSales, deleteSale, getMeta, putSale, setMeta, type SaleLine, type StoredSale } from "./queue";
+import { allSales, deleteSale, getMeta, putSale, setMeta, type EventOp, type EventRow, type SaleLine, type StoredSale, type TillSession } from "./queue";
 
 type Method = StoredSale["method"];
 type CartLine = SaleLine & { k: string };
@@ -19,7 +19,6 @@ const METHODS: { id: Method; label: string; sub: string; Icon: typeof QrCode }[]
   { id: "bank_transfer", label: "Bank transfer", sub: "Maybank", Icon: Landmark },
 ];
 const MNAME: Record<string, string> = { tng: "Touch 'n Go", cash: "Cash", bank_transfer: "Bank transfer" };
-const CC = ["+60", "+65", "+673", "+62", "+61", "+44"];
 
 const rm = (n: number) => "RM " + (Math.round(n * 100) / 100).toFixed(2);
 const orderNo = (id: string) => "PN-" + id.replace(/-/g, "").slice(-8).toUpperCase();
@@ -29,6 +28,41 @@ const timeMY = (ms: number | string) =>
   new Date(ms).toLocaleTimeString("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "numeric", minute: "2-digit" });
 const dayKeyMY = (ms: number | string) =>
   new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
+const dateMY = (ms: number | string) =>
+  new Date(ms).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short" });
+const newId = () => crypto.randomUUID();
+
+/** The owner's private till link carries ?k=<key>. It is kept on the device so the till never asks for a login. */
+async function deviceKey(): Promise<string | null> {
+  try {
+    const k = new URLSearchParams(window.location.search).get("k");
+    if (k) { void setMeta("deviceKey", k); return k; }
+  } catch { /* no URL access */ }
+  return (await getMeta<string>("deviceKey")) ?? null;
+}
+/** Register this device with the store. False when there is no link, it is wrong, or there is no signal. */
+async function registerDevice(): Promise<boolean> {
+  const key = await deviceKey();
+  if (!key) return false;
+  try {
+    const r = await fetch("/api/pos/device", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ key }) });
+    return r.ok;
+  } catch { return false; }
+}
+/**
+ * Hand the service worker everything this page has loaded (build files, product
+ * photos) so the app can start with no signal from the very first install.
+ */
+async function saveForOffline(extra: (string | null)[] = []) {
+  try {
+    if (!("serviceWorker" in navigator)) return;
+    const reg = await navigator.serviceWorker.ready;
+    const loaded = performance.getEntriesByType("resource").map((r) => r.name);
+    const urls = [...new Set([...loaded, ...extra.filter((u): u is string => !!u)])];
+    reg.active?.postMessage({ type: "precache", urls });
+  } catch { /* the till still works online */ }
+}
+type InstallPrompt = Event & { prompt: () => Promise<void> };
 
 function cartKey(l: SaleLine): string {
   if (l.kind === "tier") return `t|${l.productId}|${l.count}`;
@@ -48,12 +82,28 @@ export function PosApp() {
   const [held, setHeld] = useState<CartLine[][]>([]);
   const [armed, setArmed] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<null | { kind: "ticket" } | { kind: "custom" } | { kind: "pay"; method: Method; cash: string } | { kind: "done"; id: string; phone: string; cc: string }>(null);
+  // undefined = still reading the device, null = nothing chosen yet (show the opening screen).
+  const [session, setSession] = useState<TillSession | null | undefined>(undefined);
+  const [events, setEvents] = useState<EventRow[]>([]);
+  const [sheet, setSheet] = useState<null | { kind: "ticket" } | { kind: "custom" } | { kind: "event" } | { kind: "install" } | { kind: "pay"; method: Method; cash: string } | { kind: "done"; id: string; phone: string; cc: string }>(null);
   const [today, setToday] = useState<TodayRow[]>([]);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [needsInstall, setNeedsInstall] = useState(false);
+  const [canInstall, setCanInstall] = useState(false); // not running as an installed app yet
+  const [isIos, setIsIos] = useState(false);
+  const installEvt = useRef<InstallPrompt | null>(null);
+  const triedDevice = useRef(false);
   const [tngQr, setTngQr] = useState<string | null>(null);
   const syncing = useRef(false);
+  const charging = useRef(false);
+  // Every read-then-write of the queued event changes goes through this chain,
+  // so a change made while a sync is finishing is never overwritten.
+  const opsChain = useRef<Promise<unknown>>(Promise.resolve());
+  const withOps = useCallback(<T,>(fn: (ops: EventOp[]) => Promise<T> | T): Promise<T> => {
+    const run = opsChain.current.then(async () => fn((await getMeta<EventOp[]>("eventOps")) ?? []));
+    opsChain.current = run.catch(() => undefined);
+    return run;
+  }, []);
   const salesRef = useRef<StoredSale[]>([]);
   salesRef.current = sales;
 
@@ -62,46 +112,119 @@ export function PosApp() {
   /* ---------- service worker + install hint ---------- */
   useEffect(() => {
     if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register("/pos-sw.js", { scope: "/pos" }).catch(() => { /* works online without it */ });
+      navigator.serviceWorker.register("/pos-sw.js", { scope: "/pos" }).then(() => saveForOffline()).catch(() => { /* works online without it */ });
     }
     const ua = navigator.userAgent;
     const ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     const standalone = (navigator as unknown as { standalone?: boolean }).standalone === true || matchMedia("(display-mode: standalone)").matches;
     let dismissed = false;
     try { dismissed = localStorage.getItem("pos-install-dismissed") === "1"; } catch { /* storage blocked */ }
-    setNeedsInstall(ios && !standalone && !dismissed);
+    setNeedsInstall(!standalone && !dismissed);
+    setCanInstall(!standalone);
+    setIsIos(ios);
+    // Chrome, Edge and Android offer a real install prompt: keep it for the Install button.
+    const onPrompt = (e: Event) => { e.preventDefault(); installEvt.current = e as InstallPrompt; };
+    const onInstalled = () => { setCanInstall(false); setNeedsInstall(false); };
+    window.addEventListener("beforeinstallprompt", onPrompt);
+    window.addEventListener("appinstalled", onInstalled);
+    // The installed app must start from this device's own link (it starts with no cookies).
+    void deviceKey().then((k) => {
+      let link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+      if (!link) { link = document.createElement("link"); link.rel = "manifest"; document.head.appendChild(link); }
+      link.href = k ? `/pos/manifest.webmanifest?k=${encodeURIComponent(k)}` : "/pos/manifest.webmanifest";
+    });
+    return () => { window.removeEventListener("beforeinstallprompt", onPrompt); window.removeEventListener("appinstalled", onInstalled); };
+  }, []);
+
+  /** True when the browser installed it by itself; false means show the steps. */
+  const promptInstall = useCallback(async (): Promise<boolean> => {
+    const e = installEvt.current;
+    if (!e) return false;
+    try { await e.prompt(); installEvt.current = null; return true; } catch { return false; }
   }, []);
 
   /* ---------- catalog + auth ---------- */
   const loadCatalog = useCallback(async () => {
     try {
-      const res = await fetch("/api/pos/catalog", { cache: "no-store", credentials: "same-origin" });
+      let res = await fetch("/api/pos/catalog", { cache: "no-store", credentials: "same-origin" });
+      // Not signed in: a device opened from the owner's till link registers itself, no login needed.
+      if (res.status === 401 && (await registerDevice())) res = await fetch("/api/pos/catalog", { cache: "no-store", credentials: "same-origin" });
       if (res.status === 401) { setAuth("login"); return; }
+      triedDevice.current = false;
       const j = (await res.json()) as { ok: boolean; products?: CounterProduct[]; error?: string };
       if (!j.ok || !j.products) throw new Error(j.error ?? "Could not load products.");
       setProducts(j.products);
       setLoadErr(null);
       setAuth("ready");
       void setMeta("catalog", j.products);
+      void saveForOffline(j.products.map((x) => x.image));
     } catch {
       const cached = await getMeta<CounterProduct[]>("catalog");
       if (cached && cached.length) { setProducts(cached); setAuth("ready"); }
       else { setLoadErr("Connect to the internet once to load the products."); setAuth("ready"); }
     }
-  }, []);
+  }, [withOps]);
 
   useEffect(() => {
     setOnline(navigator.onLine);
     void refreshSales();
     void loadCatalog();
     void getMeta<string>("tngQr").then((q) => { if (q) setTngQr(q); });
+    void getMeta<TillSession>("session").then((v) => setSession(v ?? null));
+    void getMeta<EventRow[]>("events").then((v) => { if (v) setEvents((cur) => (cur.length ? cur : v)); });
   }, [loadCatalog, refreshSales]);
+
+  // Signed out in the middle of the day (a sync got a 401): a linked device signs itself back in once.
+  useEffect(() => {
+    if (auth !== "login" || triedDevice.current) return;
+    triedDevice.current = true;
+    void registerDevice().then((ok) => { if (ok) { setAuth("checking"); void loadCatalog(); } });
+  }, [auth, loadCatalog]);
+
+  /* ---------- events ---------- */
+  const loadEvents = useCallback(async () => {
+    try {
+      const r = await fetch("/api/pos/events", { cache: "no-store", credentials: "same-origin" });
+      if (!r.ok) return;
+      const j = (await r.json()) as { ok: boolean; events?: EventRow[] };
+      if (!j.ok || !j.events) return;
+      // Events started on this device that the store has not heard about yet stay listed.
+      const ops = await withOps((o) => o);
+      const known = new Set(j.events.map((e) => e.id));
+      const local: EventRow[] = ops.filter((o) => !known.has(o.id)).map((o) => ({
+        id: o.id, name: o.name, place: o.place ?? null, startedAt: new Date(o.startedAt ?? Date.now()).toISOString(),
+        closedAt: o.closedAt ? new Date(o.closedAt).toISOString() : null, sales: 0, saleCount: 0,
+      }));
+      // An event ended on this device stays ended here until the store has heard.
+      const pending = new Map(ops.filter((o) => o.closedAt !== undefined).map((o) => [o.id, o.closedAt]));
+      const server = j.events.map((e) => (pending.has(e.id) ? { ...e, closedAt: pending.get(e.id) ? new Date(pending.get(e.id) as number).toISOString() : null } : e));
+      const merged = [...local, ...server];
+      setEvents(merged);
+      void setMeta("events", merged);
+    } catch { /* offline: keep the saved list */ }
+  }, []);
 
   /* ---------- sync queue ---------- */
   const sync = useCallback(async () => {
     if (syncing.current || !navigator.onLine) return;
     syncing.current = true;
     try {
+      // Event changes first, so the store knows an event before its sales arrive.
+      const ops = await withOps((o) => o);
+      const sent = new Set<string>();
+      for (const op of ops) {
+        let res: Response;
+        try {
+          res = await fetch("/api/pos/events", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(op) });
+        } catch { break; } // no signal
+        if (res.status === 401) { setAuth("login"); break; }
+        // Saved (200) or refused for good (422). Anything else is kept and tried again.
+        if (res.status === 200 || res.status === 422) sent.add(JSON.stringify(op));
+      }
+      if (sent.size) {
+        // An op changed while it was on its way no longer matches, so it stays queued.
+        await withOps((now) => setMeta("eventOps", now.filter((o) => !sent.has(JSON.stringify(o)))));
+      }
       for (const s of await allSales()) {
         let cur = s;
         if (cur.status === "queued") {
@@ -110,7 +233,8 @@ export function PosApp() {
             res = await fetch("/api/pos/sale", {
               method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
               body: JSON.stringify({
-                id: cur.id, method: cur.method,
+                id: cur.id, method: cur.method, at: cur.at,
+                event: cur.eventId ? { id: cur.eventId, name: cur.eventName ?? "Event", startedAt: cur.eventStartedAt } : null,
                 lines: cur.lines.map((l) => (l.kind === "tier" ? { kind: "tier", productId: l.productId, count: l.count, qty: l.qty }
                   : l.kind === "variant" ? { kind: "variant", productId: l.productId, variantId: l.variantId, qty: l.qty }
                   : { kind: "custom", name: l.name, price: l.price, qty: l.qty })),
@@ -123,6 +247,17 @@ export function PosApp() {
           cur = j.ok ? { ...cur, status: "synced", orderNumber: j.orderNumber, error: undefined } : { ...cur, status: "failed", error: j.error ?? "Rejected" };
           await putSale(cur);
         }
+        if (cur.status === "synced" && cur.contact === "queued" && cur.phone && cur.receipt !== "queued") {
+          try {
+            const r = await fetch("/api/pos/receipt", {
+              method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+              body: JSON.stringify({ orderId: cur.id, phone: cur.phone, send: false }),
+            });
+            if (r.status === 401) { setAuth("login"); break; }
+            // Kept (200) or refused for good (422): either way stop retrying.
+            if (r.status === 200 || r.status === 422) { cur = { ...cur, contact: "saved" }; await putSale(cur); }
+          } catch { /* retry next round */ }
+        }
         if (cur.status === "synced" && cur.receipt === "queued" && cur.phone) {
           try {
             const r = await fetch("/api/pos/receipt", {
@@ -132,7 +267,7 @@ export function PosApp() {
             if (r.status === 401) { setAuth("login"); break; }
             if (r.status >= 500) continue;
             const j = (await r.json().catch(() => ({ ok: false, error: "Bad reply" }))) as { ok: boolean; error?: string };
-            cur = j.ok ? { ...cur, receipt: "sent", receiptError: undefined } : { ...cur, receipt: "failed", receiptError: j.error ?? "Could not send" };
+            cur = j.ok ? { ...cur, receipt: "sent", contact: "saved", receiptError: undefined } : { ...cur, receipt: "failed", receiptError: j.error ?? "Could not send" };
             await putSale(cur);
           } catch { /* retry next round */ }
         }
@@ -141,62 +276,122 @@ export function PosApp() {
       syncing.current = false;
       await refreshSales();
     }
-  }, [refreshSales]);
+  }, [refreshSales, withOps]);
 
   useEffect(() => {
     if (auth !== "ready") return;
-    const up = () => { setOnline(true); void sync(); void loadCatalog(); };
+    const up = () => { setOnline(true); void sync().then(loadEvents); void loadCatalog(); };
     const down = () => setOnline(false);
     window.addEventListener("online", up);
     window.addEventListener("offline", down);
     const vis = () => { if (document.visibilityState === "visible") void sync(); };
     document.addEventListener("visibilitychange", vis);
     const t = window.setInterval(() => void sync(), 20000);
-    void sync();
+    void sync().then(loadEvents);
     return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); document.removeEventListener("visibilitychange", vis); window.clearInterval(t); };
-  }, [auth, sync, loadCatalog]);
+  }, [auth, sync, loadCatalog, loadEvents]);
 
-  /* ---------- today ---------- */
+  /* ---------- today, or the whole event when the till is open for one ---------- */
+  const eventId = session?.mode === "event" ? session.id : null;
+  const todayFor = useRef<string | null>(null);
+  todayFor.current = eventId;
   const loadToday = useCallback(async () => {
     try {
-      const r = await fetch("/api/pos/today", { cache: "no-store", credentials: "same-origin" });
+      const r = await fetch("/api/pos/today" + (eventId ? `?event=${eventId}` : ""), { cache: "no-store", credentials: "same-origin" });
       if (r.status === 401) { setAuth("login"); return; }
       const j = (await r.json()) as { ok: boolean; sales?: TodayRow[] };
-      if (j.ok && j.sales) setToday(j.sales);
+      // The till may have switched event while this was on its way: drop the old answer.
+      if (j.ok && j.sales && todayFor.current === eventId) setToday(j.sales);
     } catch { /* offline: local sales only */ }
-  }, []);
-  useEffect(() => { if (screen === "today" && auth === "ready") void loadToday(); }, [screen, auth, loadToday, sales]);
+  }, [eventId]);
+  useEffect(() => { setToday([]); }, [eventId]);
+  // An event shows its running total on the counter too, so it loads on every screen.
+  const syncedCount = sales.filter((s) => s.status === "synced").length;
+  useEffect(() => { if (auth === "ready" && (screen === "today" || eventId)) void loadToday(); }, [screen, auth, loadToday, eventId, syncedCount]);
 
   const todayRows = useMemo(() => {
     const seen = new Set(today.map((t) => t.id));
     const dayNow = dayKeyMY(Date.now());
     const local: TodayRow[] = sales
-      .filter((s) => !seen.has(s.id) && dayKeyMY(s.at) === dayNow && s.status !== "failed")
+      .filter((s) => !seen.has(s.id) && s.status !== "failed" && (eventId ? s.eventId === eventId : dayKeyMY(s.at) === dayNow))
       .map((s) => ({ id: s.id, no: orderNo(s.id), total: s.total, method: s.method, items: s.lines.reduce((n, l) => n + l.qty, 0), at: new Date(s.at).toISOString() }));
     return [...today, ...local].sort((a, b) => b.at.localeCompare(a.at));
-  }, [today, sales]);
+  }, [today, sales, eventId]);
+  const takings = todayRows.reduce((n, r) => n + r.total, 0);
+
+  /* ---------- open, switch and end an event ---------- */
+  async function queueEventOp(op: EventOp) {
+    await withOps((ops) => {
+      const i = ops.findIndex((o) => o.id === op.id);
+      if (i >= 0) ops[i] = { ...ops[i], ...op }; else ops.push(op);
+      return setMeta("eventOps", ops);
+    });
+    void sync().then(loadEvents);
+  }
+  function openSession(next: TillSession | null) {
+    setSession(next);
+    void setMeta("session", next);
+    setSheet(null);
+    setScreen("counter");
+  }
+  function startEvent(name: string, place: string) {
+    const clean = name.replace(/\s+/g, " ").trim().slice(0, 80);
+    if (!clean) return;
+    // Same name as an event that is still open: carry on with it instead of making a twin.
+    const twin = events.find((e) => !e.closedAt && e.name.toLowerCase() === clean.toLowerCase());
+    if (twin) { openSession({ mode: "event", id: twin.id, name: twin.name, place: twin.place, startedAt: Date.parse(twin.startedAt) }); return; }
+    const ev = { id: newId(), name: clean, place: place.replace(/\s+/g, " ").trim().slice(0, 120) || null, startedAt: Date.now() };
+    setEvents((cur) => {
+      const next = [{ ...ev, startedAt: new Date(ev.startedAt).toISOString(), closedAt: null, sales: 0, saleCount: 0 }, ...cur];
+      void setMeta("events", next);
+      return next;
+    });
+    void queueEventOp(ev);
+    openSession({ mode: "event", ...ev });
+  }
+  function endEvent() {
+    if (session?.mode !== "event") return;
+    const closedAt = Date.now();
+    setEvents((cur) => {
+      const next = cur.map((e) => (e.id === session.id ? { ...e, closedAt: new Date(closedAt).toISOString() } : e));
+      void setMeta("events", next);
+      return next;
+    });
+    void queueEventOp({ id: session.id, name: session.name, closedAt });
+    setCart([]); setHeld([]);
+    openSession(null);
+  }
 
   /* ---------- cart ---------- */
   const total = cart.reduce((n, l) => n + lineTotal(l), 0);
   const count = cart.reduce((n, l) => n + l.qty, 0);
-  const qtyFor = (pid: string, key?: string) =>
-    cart.filter((l) => ("productId" in l && l.productId === pid) && (key === undefined || (l.kind === "tier" ? String(l.count) === key : l.kind === "variant" ? l.variantId === key : false)))
+  const dealKey = (o: { lineName?: string; label: string; price: number }) => `c|${o.lineName ?? o.label}|${o.price}`;
+  const qtyFor = (pid: string, key?: string) => {
+    // Price-list items are sold as named custom lines, so they are counted by that name.
+    const deal = products.find((x) => x.id === pid && x.mode === "deal");
+    if (deal) {
+      const keys = new Set(deal.options.filter((o) => key === undefined || o.key === key).map(dealKey));
+      return cart.filter((l) => keys.has(l.k)).reduce((n, l) => n + l.qty, 0);
+    }
+    return cart.filter((l) => ("productId" in l && l.productId === pid) && (key === undefined || (l.kind === "tier" ? String(l.count) === key : l.kind === "variant" ? l.variantId === key : false)))
       .reduce((n, l) => n + l.qty, 0);
+  };
 
-  function addLine(line: SaleLine) {
+  function addLine(line: SaleLine, flashId?: string) {
     const k = cartKey(line);
     setCart((c) => {
       const hit = c.find((x) => x.k === k);
       return hit ? c.map((x) => (x.k === k ? { ...x, qty: Math.min(99, x.qty + 1) } : x)) : [...c, { ...line, k, qty: 1 }];
     });
-    setFlash("productId" in line ? line.productId : "custom");
+    setFlash(flashId ?? ("productId" in line ? line.productId : "custom"));
     window.setTimeout(() => setFlash(null), 350);
     buzz();
   }
   function addOption(p: CounterProduct, optKey: string) {
     const o = p.options.find((x) => x.key === optKey);
     if (!o) return;
-    if (p.mode === "tier" || p.tierBased) addLine({ kind: "tier", productId: p.id, count: Number(o.key), qty: 1, name: p.name, label: o.label, unit: o.price });
+    if (p.mode === "deal") addLine({ kind: "custom", name: o.lineName ?? `${p.name} (${o.label})`, price: o.price, qty: 1, label: "", unit: o.price }, p.id);
+    else if (p.mode === "tier" || p.tierBased) addLine({ kind: "tier", productId: p.id, count: Number(o.key), qty: 1, name: p.name, label: o.label, unit: o.price });
     else addLine({ kind: "variant", productId: p.id, variantId: o.key, qty: 1, name: p.name, label: p.mode === "single" ? "" : o.label, unit: o.price });
   }
   function step(k: string, d: number) {
@@ -206,11 +401,17 @@ export function PosApp() {
 
   /* ---------- create sale (written locally first) ---------- */
   async function completeSale(method: Method) {
-    if (!cart.length) return;
+    // A second tap while the first is being saved must not ring up a second sale.
+    if (!cart.length || charging.current) return;
+    charging.current = true;
+    try { await saveSale(method); } finally { charging.current = false; }
+  }
+  async function saveSale(method: Method) {
     const sale: StoredSale = {
-      id: crypto.randomUUID(), at: Date.now(), method,
+      id: newId(), at: Date.now(), method,
       lines: cart.map(({ k: _k, ...l }) => l as SaleLine),
       total, status: "queued", receipt: "none",
+      ...(session?.mode === "event" ? { eventId: session.id, eventName: session.name, eventStartedAt: session.startedAt } : {}),
     };
     await putSale(sale);
     setCart([]);
@@ -227,6 +428,15 @@ export function PosApp() {
     await refreshSales();
     void sync();
   }
+  /** Keep the customer's number with the sale, no receipt. */
+  async function saveContact(id: string, phone: string, cc: string) {
+    const digits = phone.replace(/\D/g, "").replace(/^0/, "");
+    const s = salesRef.current.find((x) => x.id === id);
+    if (!s || digits.length < 8 || s.receipt === "queued" || s.receipt === "sent") return;
+    await putSale({ ...s, phone: cc.replace("+", "") + digits, contact: "queued" });
+    await refreshSales();
+    void sync();
+  }
 
   /* ---------- derived ---------- */
   const cats = useMemo(() => ["All", ...Array.from(new Set(products.map((p) => p.category)))], [products]);
@@ -235,13 +445,26 @@ export function PosApp() {
     return products.filter((p) => (cat === "All" || p.category === cat) && (!q || p.name.toLowerCase().includes(q)));
   }, [products, cat, query]);
   // A short till (the lunchbox + keyboard clickers) gets big cards instead of a catalog grid.
-  const focus = products.length > 0 && products.length <= 4;
-  const waiting = sales.filter((s) => s.status === "queued" || (s.status === "synced" && s.receipt === "queued")).length;
+  const focus = products.length > 0 && products.length <= 8;
+  const waiting = sales.filter((s) => s.status === "queued" || (s.status === "synced" && (s.receipt === "queued" || s.contact === "queued"))).length;
   const failed = sales.filter((s) => s.status === "failed").length;
 
   /* ---------- screens ---------- */
   if (auth === "checking") return <div className="pos-root"><div className="center"><p>Opening the till...</p></div></div>;
   if (auth === "login") return <div className="pos-root"><Login onDone={() => { setAuth("checking"); void loadCatalog(); }} queued={waiting} /></div>;
+
+  if (session === undefined) return <div className="pos-root"><div className="center"><p>Opening the till...</p></div></div>;
+  if (session === null) {
+    return (
+      <div className="pos-root">
+        <OpenTill events={events} online={online} waiting={waiting} canInstall={canInstall} isIos={isIos} promptInstall={promptInstall}
+          onStart={startEvent}
+          onResume={(e) => openSession({ mode: "event", id: e.id, name: e.name, place: e.place, startedAt: Date.parse(e.startedAt) })}
+          onShop={() => openSession({ mode: "shop" })}
+          onSignOut={async () => { await authClient.signOut(); setAuth("login"); }} />
+      </div>
+    );
+  }
 
   const catIcon = (c: string) => (c === "All" ? LayoutGrid : /keyboard/i.test(c) ? Keyboard : /click/i.test(c) ? MousePointerClick : Tag);
 
@@ -253,12 +476,12 @@ export function PosApp() {
           <nav className="nav" aria-label="Screens">
             <button type="button" aria-selected={screen === "counter"} onClick={() => setScreen("counter")}>Counter</button>
             <a href="/admin/pos" target="_blank" rel="noreferrer">Delivery</a>
-            <button type="button" aria-selected={screen === "today"} onClick={() => setScreen("today")}>Today</button>
+            <button type="button" aria-selected={screen === "today"} onClick={() => setScreen("today")}>{eventId ? "Totals" : "Today"}</button>
           </nav>
           <div className="conn">
             {waiting || failed ? (
               <button type="button" className={`syncpill${failed ? " warn" : ""}`} onClick={() => void sync()}>
-                {failed ? `${failed} need attention` : `${waiting} waiting to sync`}
+                {failed ? `${failed} need attention` : <>{waiting} waiting<span> to sync</span></>}
               </button>
             ) : null}
             <i style={{ background: online ? undefined : "var(--amber)" }} /><span>{online ? "Connected to store" : "Offline: sales are saved"}</span>
@@ -282,9 +505,23 @@ export function PosApp() {
         <main className="main">
           {needsInstall && screen === "counter" && (
             <div className="banner">
-              <span>Install it: tap the Share button in Safari, then Add to Home Screen.</span>
-              <button type="button" onClick={() => { setNeedsInstall(false); try { localStorage.setItem("pos-install-dismissed", "1"); } catch { /* ignore */ } }}>Got it</button>
+              <span>Use the till as an app on this device. It opens full screen and works with no signal.</span>
+              <span className="bbtns">
+                <button type="button" className="solid" onClick={async () => { if (!(await promptInstall())) setSheet({ kind: "install" }); }}><Download aria-hidden /> Install app</button>
+                <button type="button" onClick={() => { setNeedsInstall(false); try { localStorage.setItem("pos-install-dismissed", "1"); } catch { /* ignore */ } }}>Not now</button>
+              </span>
             </div>
+          )}
+          {screen === "counter" && (
+            <button type="button" className={`evbar${eventId ? " on" : ""}`} onClick={() => setSheet({ kind: "event" })} aria-label={eventId ? `Event: ${session.mode === "event" ? session.name : ""}. Open event details` : "Shop counter. Open or switch event"}>
+              {eventId ? <CalendarDays aria-hidden /> : <Store aria-hidden />}
+              <span className="evn">
+                <b>{session.mode === "event" ? session.name : "Shop counter"}</b>
+                <small>{session.mode === "event" ? (session.place ? session.place + " · " : "") + "since " + dateMY(session.startedAt) : "Not counted under an event"}</small>
+              </span>
+              {eventId ? <span className="evt"><small>{todayRows.length} {todayRows.length === 1 ? "sale" : "sales"}</small><strong>{rm(takings)}</strong></span> : <span className="evt"><small>Tap to open one</small></span>}
+              <ChevronRight aria-hidden className="evc" />
+            </button>
           )}
           {loadErr && <div className="banner warn"><span>{loadErr}</span><button type="button" onClick={() => void loadCatalog()}>Try again</button></div>}
           {screen === "counter" && focus ? (
@@ -300,7 +537,7 @@ export function PosApp() {
               </div>
             </>
           ) : (
-            <TodayView rows={todayRows} sales={sales} onRetry={async (s) => { await putSale({ ...s, status: "queued", error: undefined }); await refreshSales(); void sync(); }} onDiscard={async (s) => { await deleteSale(s.id); await refreshSales(); }} />
+            <TodayView rows={todayRows} sales={sales} eventName={session.mode === "event" ? session.name : null} onRetry={async (s) => { await putSale({ ...s, status: "queued", error: undefined }); await refreshSales(); void sync(); }} onDiscard={async (s) => { await deleteSale(s.id); await refreshSales(); }} />
           )}
         </main>
 
@@ -325,6 +562,13 @@ export function PosApp() {
       {sheet && (
         <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget && sheet.kind !== "done") setSheet(null); }}>
           {sheet.kind === "custom" && <CustomSheet onClose={() => setSheet(null)} onAdd={(name, price) => { addLine({ kind: "custom", name, price, qty: 1, label: "", unit: price }); setSheet(null); }} />}
+          {sheet.kind === "install" && <InstallSheet isIos={isIos} onClose={() => setSheet(null)} />}
+          {sheet.kind === "event" && (
+            <EventSheet session={session} rows={todayRows} takings={takings} waiting={waiting} online={online}
+              onSignOut={async () => { setSheet(null); await authClient.signOut(); setAuth("login"); }}
+              onInstall={canInstall ? async () => { if (!(await promptInstall())) setSheet({ kind: "install" }); } : null}
+              onClose={() => setSheet(null)} onSwitch={() => openSession(null)} onEnd={endEvent} onTotals={() => { setSheet(null); setScreen("today"); }} />
+          )}
           {sheet.kind === "ticket" && (
             <div className="sheet" role="dialog" aria-modal="true" aria-label="Current sale" style={{ padding: 0, gap: 0, overflow: "hidden" }}>
               <div className="ticket" style={{ border: 0, maxHeight: "100%", display: "flex" }}>
@@ -346,9 +590,9 @@ export function PosApp() {
           {sheet.kind === "done" && (() => {
             const s = sales.find((x) => x.id === sheet.id);
             if (!s) return null;
-            return <DoneSheet sale={s} phone={sheet.phone} cc={sheet.cc}
-              setPhone={(p) => setSheet({ ...sheet, phone: p })} setCc={(c) => setSheet({ ...sheet, cc: c })}
-              onSend={() => void sendReceipt(sheet.id, sheet.phone, sheet.cc)} onNext={() => setSheet(null)} />;
+            return <DoneSheet sale={s} phone={sheet.phone}
+              setPhone={(p) => setSheet({ ...sheet, phone: p })}
+              onSend={() => void sendReceipt(sheet.id, sheet.phone, sheet.cc)} onNext={() => { void saveContact(sheet.id, sheet.phone, sheet.cc); setSheet(null); }} />;
           })()}
         </div>
       )}
@@ -360,7 +604,9 @@ export function PosApp() {
 
 function FocusView({ products, qtyFor, flash, cart, onAdd, onStep, onCustom }: { products: CounterProduct[]; qtyFor: (pid: string, key?: string) => number; flash: string | null; cart: CartLine[]; onAdd: (p: CounterProduct, key: string) => void; onStep: (k: string, d: number) => void; onCustom: () => void }) {
   // Keyboard clickers first (the ones with a count to pick), then the single-price ones.
-  const sorted = [...products].sort((a, b) => Number(a.mode === "single") - Number(b.mode === "single") || a.name.localeCompare(b.name));
+  // Store products first, then the till-only price list.
+  const rank = (p: CounterProduct) => (p.mode === "deal" ? 2 : p.mode === "single" ? 1 : 0);
+  const sorted = [...products].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   return (
     <div className="focus-list">
       {sorted.map((p) => {
@@ -381,6 +627,27 @@ function FocusView({ products, qtyFor, flash, cart, onAdd, onStep, onCustom }: {
                       <button key={o.key} type="button" className={`fchip${q ? " on" : ""}`} onClick={() => onAdd(p, o.key)} aria-label={`${o.label}, ${rm(o.price)}`}>
                         {q ? <span className="d">{q}</span> : null}
                         <b>{o.key}</b><small>RM {Number.isInteger(o.price) ? o.price : o.price.toFixed(2)}</small>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </section>
+          );
+        }
+        if (p.mode === "deal") {
+          return (
+            <section key={p.id} className={`fcard${p.image ? "" : " nophoto"}${n ? " has" : ""}${flash === p.id ? " flash" : ""}`}>
+              {p.image ? photo : null}
+              <div className="fbody">
+                <header><h2>{p.name}</h2>{n ? <span className="fq">{n} in sale</span> : null}</header>
+                <div className="fchips deal" role="group" aria-label={`${p.name}: price list`}>
+                  {p.options.map((o) => {
+                    const q = qtyFor(p.id, o.key);
+                    return (
+                      <button key={o.key} type="button" className={`fchip${q ? " on" : ""}`} onClick={() => onAdd(p, o.key)} aria-label={`${o.lineName ?? o.label}, ${rm(o.price)}`}>
+                        {q ? <span className="d">{q}</span> : null}
+                        <b>{o.label}</b><small>RM {Number.isInteger(o.price) ? o.price : o.price.toFixed(2)}</small>
                       </button>
                     );
                   })}
@@ -491,7 +758,7 @@ function Pad({ onKey, money }: { onKey: (k: string) => void; money?: boolean }) 
   const keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", money ? "." : "", "0", "back"];
   return (
     <div className="pad" role="group" aria-label="Keypad">
-      {keys.map((k, i) => k === "" ? <span key={i} /> : (
+      {keys.map((k) => k === "" ? <span key="gap" /> : (
         <button key={k} type="button" onClick={() => onKey(k)} aria-label={k === "back" ? "Delete" : k === "." ? "Decimal point" : k}>{k === "back" ? <Delete aria-hidden /> : k}</button>
       ))}
     </div>
@@ -584,16 +851,17 @@ function QrBox({ qr, onQr }: { qr: string | null; onQr: (dataUrl: string) => voi
   );
 }
 
-function DoneSheet({ sale, phone, cc, setPhone, setCc, onSend, onNext }: { sale: StoredSale; phone: string; cc: string; setPhone: (p: string) => void; setCc: (c: string) => void; onSend: () => void; onNext: () => void }) {
+function DoneSheet({ sale, phone, setPhone, onSend, onNext }: { sale: StoredSale; phone: string; setPhone: (p: string) => void; onSend: () => void; onNext: () => void }) {
   const digits = phone.replace(/\D/g, "");
   const valid = digits.replace(/^0/, "").length >= 8;
   const sent = sale.receipt === "sent";
   const queuedReceipt = sale.receipt === "queued";
-  const fmt = (d: string) => (d.length <= 2 ? d : d.length <= 5 ? d.slice(0, 2) + "-" + d.slice(2) : d.slice(0, 2) + "-" + d.slice(2, 5) + " " + d.slice(5));
+  // Shown the way it is said in Malaysia: 012-345 6789. The store adds the 60 itself.
+  const fmt = (d: string) => (d.length <= 3 ? d : d.length <= 6 ? d.slice(0, 3) + "-" + d.slice(3) : d.slice(0, 3) + "-" + d.slice(3, 6) + " " + d.slice(6));
   function key(k: string) {
     if (sent || queuedReceipt) return;
     if (k === "back") setPhone(phone.slice(0, -1));
-    else if (phone.length < 12) setPhone(phone + k);
+    else if (phone.length < 11) setPhone(phone + k);
   }
   return (
     <div className="sheet big" role="dialog" aria-modal="true" aria-label="Sale complete">
@@ -610,13 +878,13 @@ function DoneSheet({ sale, phone, cc, setPhone, setCc, onSend, onNext }: { sale:
           {!sent && !queuedReceipt && (
             <>
               <div className="phone">
-                <select aria-label="Country code" value={cc} onChange={(e) => setCc(e.target.value)}>{CC.map((c) => <option key={c}>{c}</option>)}</select>
-                <div className={`show${digits ? "" : " ph"}`} aria-label="Customer WhatsApp number">{digits ? fmt(digits.replace(/^0/, "")) : "Customer's WhatsApp number"}</div>
+                <div className={`show${digits ? "" : " ph"}`} aria-label="Customer phone number">{digits ? fmt(digits.startsWith("0") ? digits : "0" + digits) : "Customer's number, e.g. 012-345 6789"}</div>
               </div>
               <Pad onKey={key} />
+              <p className="ph-note">Ask first. The number is kept with the sale for offers and news.</p>
             </>
           )}
-          <button type="button" className="newsale" onClick={onNext}>{sent || queuedReceipt ? "Start next sale" : "No receipt, start next sale"}</button>
+          <button type="button" className="newsale" onClick={onNext}>{sent || queuedReceipt ? "Start next sale" : valid ? "Save number, start next sale" : "No number, start next sale"}</button>
         </div>
         <div className="dr">
           <div className="sh-h"><h2 style={{ fontSize: 18 }}>Receipt</h2></div>
@@ -651,7 +919,7 @@ function CustomSheet({ onClose, onAdd }: { onClose: () => void; onAdd: (name: st
   );
 }
 
-function TodayView({ rows, sales, onRetry, onDiscard }: { rows: TodayRow[]; sales: StoredSale[]; onRetry: (s: StoredSale) => void; onDiscard: (s: StoredSale) => void }) {
+function TodayView({ rows, sales, eventName, onRetry, onDiscard }: { rows: TodayRow[]; sales: StoredSale[]; eventName: string | null; onRetry: (s: StoredSale) => void; onDiscard: (s: StoredSale) => void }) {
   const by = (m: string) => rows.filter((r) => r.method === m).reduce((n, r) => n + r.total, 0);
   const sum = rows.reduce((n, r) => n + r.total, 0);
   const max = Math.max(1, by("tng"), by("cash"), by("bank_transfer"));
@@ -680,21 +948,21 @@ function TodayView({ rows, sales, onRetry, onDiscard }: { rows: TodayRow[]; sale
         </div>
       )}
       <div className="kpis">
-        <div className="kpi"><small>Sales today</small><strong>{rm(sum)}</strong></div>
+        <div className="kpi"><small>{eventName ? `Taken at ${eventName}` : "Sales today"}</small><strong>{rm(sum)}</strong></div>
         <div className="kpi"><small>Number of sales</small><strong>{rows.length}</strong></div>
         <div className="kpi"><small>Cash to count in the drawer</small><strong>{rm(by("cash"))}</strong></div>
       </div>
       <div className="card"><h2>By how they paid</h2><div className="bars">{bar("tng", "")}{bar("cash", "cash")}{bar("bank_transfer", "bank")}</div></div>
       <div className="card">
         <h2>Sales</h2>
-        {rows.length === 0 ? <p>No sales yet today.</p> : (
+        {rows.length === 0 ? <p>{eventName ? "No sales at this event yet." : "No sales yet today."}</p> : (
           <ul className="slist">
             {rows.map((r) => (
               <li key={r.id}>
                 <div><strong>{r.no}</strong>{pendingIds.has(r.id) && <span className="tag q" style={{ marginLeft: 8 }}>waiting to sync</span>}</div>
                 <div className="a">{rm(r.total)}</div>
                 <div className="m">{r.items} {r.items === 1 ? "item" : "items"} · {r.method ? MNAME[r.method] ?? r.method : "?"}</div>
-                <div className="m" style={{ justifySelf: "end" }}>{timeMY(r.at)}</div>
+                <div className="m" style={{ justifySelf: "end" }}>{eventName ? dateMY(r.at) + ", " : ""}{timeMY(r.at)}</div>
               </li>
             ))}
           </ul>
@@ -737,3 +1005,115 @@ function Login({ onDone, queued }: { onDone: () => void; queued: number }) {
   );
 }
 
+
+/** First screen of the day: say what the till is open for, so the money lands under the right event. */
+function OpenTill({ events, online, waiting, canInstall, isIos, promptInstall, onStart, onResume, onShop, onSignOut }: { events: EventRow[]; online: boolean; waiting: number; canInstall: boolean; isIos: boolean; promptInstall: () => Promise<boolean>; onStart: (name: string, place: string) => void; onResume: (e: EventRow) => void; onShop: () => void; onSignOut: () => void }) {
+  const [name, setName] = useState("");
+  const [place, setPlace] = useState("");
+  const [install, setInstall] = useState(false);
+  const open = events.filter((e) => !e.closedAt).slice(0, 6);
+  return (
+    <div className="opentill">
+      <header className="ot-h">
+        <div className="brand">3D <b>Ninjaz</b><span> POS</span></div>
+        <span className="ot-conn"><i style={{ background: online ? undefined : "var(--amber)" }} />{online ? "Connected to store" : "Offline: sales are saved"}{waiting ? ` · ${waiting} waiting to sync` : ""}</span>
+        <button type="button" className="signout" onClick={onSignOut}>Sign out</button>
+      </header>
+      <div className="ot-body">
+        <form className="ot-card" onSubmit={(e) => { e.preventDefault(); onStart(name, place); }}>
+          <h1>Open the till for an event</h1>
+          <p>Every sale is counted under this name. You can add the stall fee and other costs in Accounting later to see the profit.</p>
+          <div className="field"><label htmlFor="evn">Event name</label><input id="evn" type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" autoCapitalize="words" enterKeyHint="next" placeholder="e.g. Sunway Pyramid bazaar" /></div>
+          <div className="field"><label htmlFor="evp">Place (optional)</label><input id="evp" type="text" value={place} onChange={(e) => setPlace(e.target.value)} maxLength={120} autoComplete="off" autoCapitalize="words" enterKeyHint="go" /></div>
+          <button type="submit" className="charge" disabled={!name.trim()}>Start event</button>
+        </form>
+        <div className="ot-side">
+          {open.length > 0 && (
+            <div className="ot-card">
+              <h2>Carry on with an open event</h2>
+              <ul className="ot-list">
+                {open.map((e) => (
+                  <li key={e.id}>
+                    <button type="button" onClick={() => onResume(e)}>
+                      <CalendarDays aria-hidden />
+                      <span><b>{e.name}</b><small>{e.place ? e.place + " · " : ""}since {dateMY(e.startedAt)}</small></span>
+                      <span className="amt"><strong>{rm(e.sales)}</strong><small>{e.saleCount} {e.saleCount === 1 ? "sale" : "sales"}</small></span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <button type="button" className="ot-shop" onClick={onShop}><Store aria-hidden /><span><b>Shop counter</b><small>Sell without an event</small></span><ChevronRight aria-hidden /></button>
+          {canInstall && (
+            <button type="button" className="ot-shop ot-install" onClick={async () => { if (!(await promptInstall())) setInstall(true); }}><Download aria-hidden /><span><b>Install app</b><small>Full screen, works with no signal</small></span><ChevronRight aria-hidden /></button>
+          )}
+        </div>
+      </div>
+      {install && <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget) setInstall(false); }}><InstallSheet isIos={isIos} onClose={() => setInstall(false)} /></div>}
+    </div>
+  );
+}
+
+function EventSheet({ session, rows, takings, waiting, online, onSignOut, onInstall, onClose, onSwitch, onEnd, onTotals }: { session: TillSession; rows: TodayRow[]; takings: number; waiting: number; online: boolean; onSignOut: () => void; onInstall: (() => void) | null; onClose: () => void; onSwitch: () => void; onEnd: () => void; onTotals: () => void }) {
+  const [armed, setArmed] = useState(false);
+  const cash = rows.filter((r) => r.method === "cash").reduce((n, r) => n + r.total, 0);
+  const isEvent = session.mode === "event";
+  return (
+    <div className="sheet" role="dialog" aria-modal="true" aria-label={isEvent ? "Event" : "Shop counter"}>
+      <div className="sh-h"><h2>{isEvent ? session.name : "Shop counter"}</h2><button type="button" className="x" onClick={onClose} aria-label="Close"><X aria-hidden /></button></div>
+      {isEvent ? (
+        <>
+          <p className="ev-sub">{session.place ? session.place + " · " : ""}Started {dateMY(session.startedAt)}, {timeMY(session.startedAt)}</p>
+          <div className="kpis ev-k">
+            <div className="kpi"><small>Taken so far</small><strong>{rm(takings)}</strong></div>
+            <div className="kpi"><small>Sales</small><strong>{rows.length}</strong></div>
+            <div className="kpi"><small>Cash in the drawer</small><strong>{rm(cash)}</strong></div>
+          </div>
+          {!online || waiting ? <p className="ev-note">{waiting ? `${waiting} ${waiting === 1 ? "sale is" : "sales are"} saved on this device and will reach the store when there is signal.` : "Offline. This shows the sales made on this device."}</p> : null}
+          <button type="button" className="sm wide" onClick={onTotals}>See every sale</button>
+          <button type="button" className="sm wide" onClick={onSwitch}>Switch to another event or the shop counter</button>
+          <button type="button" className={`sm wide end${armed ? " arm" : ""}`} onClick={() => { if (armed) onEnd(); else { setArmed(true); window.setTimeout(() => setArmed(false), 4000); } }}>{armed ? "Tap again to end the event" : "End this event"}</button>
+          <p className="ev-note">Ending keeps every sale. Add the event costs under Accounting, Events.</p>
+        </>
+      ) : (
+        <>
+          <p className="ev-sub">Sales are recorded as ordinary counter sales, not under an event.</p>
+          <button type="button" className="charge" onClick={onSwitch}>Open the till for an event</button>
+        </>
+      )}
+      {onInstall && <button type="button" className="sm wide" onClick={onInstall}><Download aria-hidden /> Install app on this device</button>}
+      <button type="button" className="sm wide ev-out" onClick={onSignOut}>Sign out of the till</button>
+    </div>
+  );
+}
+
+/** iPad and iPhone have no install button of their own: show the three taps. Other browsers get their own steps. */
+function InstallSheet({ isIos, onClose }: { isIos: boolean; onClose: () => void }) {
+  return (
+    <div className="sheet" role="dialog" aria-modal="true" aria-label="Install the till as an app">
+      <div className="sh-h"><h2>Install the till as an app</h2><button type="button" className="x" onClick={onClose} aria-label="Close"><X aria-hidden /></button></div>
+      {isIos ? (
+        <>
+          <p className="ev-sub">On this iPad or iPhone, in Safari:</p>
+          <ol className="inst">
+            <li><Share aria-hidden /><span>Tap the <b>Share</b> button. On an iPad it is at the top right, on an iPhone at the bottom.</span></li>
+            <li><SquarePlus aria-hidden /><span>Choose <b>Add to Home Screen</b>. Scroll the list if you do not see it.</span></li>
+            <li><Check aria-hidden /><span>Tap <b>Add</b>. Open <b>Ninjaz POS</b> from the home screen from now on.</span></li>
+          </ol>
+          <p className="ev-note">Open the app once while you have signal, so it can save the products. After that it sells with no signal and sends the sales when the signal is back.</p>
+        </>
+      ) : (
+        <>
+          <p className="ev-sub">In Chrome or Edge:</p>
+          <ol className="inst">
+            <li><Download aria-hidden /><span>Open the browser menu and choose <b>Install app</b> or <b>Add to Home screen</b>.</span></li>
+            <li><Check aria-hidden /><span>Confirm. Open <b>Ninjaz POS</b> from the home screen or the apps list from now on.</span></li>
+          </ol>
+          <p className="ev-note">Open the app once while you have signal, so it can save the products.</p>
+        </>
+      )}
+      <button type="button" className="charge" onClick={onClose}>Done</button>
+    </div>
+  );
+}
