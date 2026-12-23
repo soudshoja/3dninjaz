@@ -23,3 +23,23 @@ export type CounterProduct = {
   price: number | null;
   category: string;
 };
+
+type Tally = { total: number; sales: number };
+/** What the till's Report screen shows for one event filter and one day filter. */
+export type CounterReport = {
+  event: string;
+  day: string;
+  /** Every event together, for the chosen day. Shop counter sales are not in it. */
+  all: Tally;
+  shop: Tally;
+  /** Each event's takings for the chosen day. */
+  events: Array<{ id: string; name: string; startedAt: string; closedAt: string | null } & Tally>;
+  /** Days with sales for the chosen event, newest first. */
+  days: Array<{ day: string } & Tally>;
+  total: number;
+  count: number;
+  /** Takings by payment method. */
+  pay: Record<string, number>;
+  items: Array<{ name: string; qty: number; amount: number }>;
+  sales: Array<{ id: string; no: string; total: number; method: string | null; items: number; at: string; event: string | null }>;
+};
