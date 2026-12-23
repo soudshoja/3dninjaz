@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { account, categories, orders, orderItems, posEvents, products, productVariants, user } from "@/lib/db/schema";
 import { ensureTiers } from "@/lib/config-fields";
@@ -86,8 +86,8 @@ async function counterUserId(): Promise<string | null> {
   return login ? null : u.id;
 }
 
-import type { CounterOption, CounterProduct } from "@/lib/pos-counter-types";
-export type { CounterOption, CounterProduct };
+import type { CounterOption, CounterProduct, CounterReport } from "@/lib/pos-counter-types";
+export type { CounterOption, CounterProduct, CounterReport };
 
 function firstImage(images: unknown, thumbnailIndex: number | null): string | null {
   try {
@@ -345,79 +345,102 @@ export async function getCounterToday(eventId?: string | null): Promise<CounterT
 
 /** How far back the till can look. Older days are in Accounting. */
 const REPORT_DAYS = 90;
+/** The latest sales listed under a report. Totals always count every sale. */
+const REPORT_ROWS = 200;
 const DAY_MS = 24 * 3600 * 1000;
 const MYT_MS = 8 * 3600 * 1000;
 
-export type CounterDay = { day: string; total: number; sales: number };
-export type CounterDayReport = {
-  day: string;
-  /** Recent days that had sales, newest first. */
-  days: CounterDay[];
-  sales: Array<CounterTodaySale & { event: string | null }>;
-  items: Array<{ name: string; qty: number; amount: number }>;
-};
-
 /**
- * One Malaysian calendar day of counter sales: the shop counter and every event
- * together. Cancelled sales are left out. Null when the day is not valid or is
+ * Counter sales for the till, by event and by day (Malaysia time).
+ *
+ * event: "all" (every event together), "shop" (no event), one event id, or
+ * "any" (events and shop, what the till asked for before events were a filter).
+ * day: "all" for the whole window, or YYYY-MM-DD.
+ *
+ * Cancelled sales are left out. Null when a filter is not valid or the day is
  * outside the window the till may see.
  */
-export async function getCounterDayReport(day: string): Promise<CounterDayReport | null> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
-  const start = Date.parse(`${day}T00:00:00Z`) - MYT_MS;
-  if (!Number.isFinite(start)) return null;
+export async function getCounterReport(event: string, day: string): Promise<CounterReport | null> {
+  if (!["all", "shop", "any"].includes(event) && !isUuid(event)) return null;
   const { year, month, day: d } = storeDateParts(new Date());
   const today = Date.UTC(year, month - 1, d) - MYT_MS;
   const oldest = today - (REPORT_DAYS - 1) * DAY_MS;
-  if (start < oldest || start > today) return null;
-
+  if (day !== "all") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    const start = Date.parse(`${day}T00:00:00Z`) - MYT_MS;
+    if (!Number.isFinite(start) || start < oldest || start > today) return null;
+  }
+  const out: CounterReport = { event, day, all: { total: 0, sales: 0 }, shop: { total: 0, sales: 0 }, events: [], days: [], total: 0, count: 0, pay: {}, items: [], sales: [] };
   const ownerId = await counterUserId();
-  if (!ownerId) return { day, days: [], sales: [], items: [] };
-  const mine = and(eq(orders.userId, ownerId), ne(orders.status, "cancelled"));
-  // Times are stored in UTC; the shop's day is UTC+8 (no daylight saving).
-  const dayExpr = sql<string>`DATE_FORMAT(DATE_ADD(${orders.createdAt}, INTERVAL 8 HOUR), '%Y-%m-%d')`;
-  const [dayRows, rows] = await Promise.all([
-    db
-      .select({ day: dayExpr, total: sql<string>`SUM(${orders.totalAmount})`, n: sql<number>`COUNT(*)` })
-      .from(orders)
-      .where(and(mine, gte(orders.createdAt, new Date(oldest))))
-      .groupBy(dayExpr)
-      .orderBy(desc(dayExpr)),
+  if (!ownerId) return out;
+
+  const mine = and(eq(orders.userId, ownerId), ne(orders.status, "cancelled"), gte(orders.createdAt, new Date(oldest)));
+  const [rows, evs] = await Promise.all([
     db
       .select({ id: orders.id, total: orders.totalAmount, method: orders.paymentMethod, at: orders.createdAt, eventId: orders.posEventId })
       .from(orders)
-      .where(and(mine, gte(orders.createdAt, new Date(start)), lt(orders.createdAt, new Date(start + DAY_MS))))
+      .where(mine)
       .orderBy(desc(orders.createdAt)),
+    db.select().from(posEvents).orderBy(desc(posEvents.startedAt)).limit(100),
   ]);
-  const days = dayRows.map((r) => ({ day: String(r.day), total: Number(r.total), sales: Number(r.n) }));
-  if (!rows.length) return { day, days, sales: [], items: [] };
 
-  const eventIds = [...new Set(rows.flatMap((r) => (r.eventId ? [r.eventId] : [])))];
-  const [lines, events] = await Promise.all([
-    db
-      .select({ orderId: orderItems.orderId, name: orderItems.productName, label: orderItems.variantLabel, qty: orderItems.quantity, unit: orderItems.unitPrice })
-      .from(orderItems)
-      .where(inArray(orderItems.orderId, rows.map((r) => r.id))),
-    eventIds.length ? db.select({ id: posEvents.id, name: posEvents.name }).from(posEvents).where(inArray(posEvents.id, eventIds)) : Promise.resolve([]),
-  ]);
-  const eventName = new Map(events.map((e) => [e.id, e.name]));
+  // Times are stored in UTC; the shop's day is UTC+8 (no daylight saving).
+  const dayOf = (at: Date) => new Date(at.getTime() + MYT_MS).toISOString().slice(0, 10);
+  const inEvent = (id: string | null) => (event === "any" ? true : event === "all" ? id !== null : event === "shop" ? id === null : id === event);
+  const perEvent = new Map<string, { total: number; sales: number }>();
+  const perDay = new Map<string, { total: number; sales: number }>();
+  const add = (t: { total: number; sales: number }, v: number) => { t.total += v; t.sales += 1; };
+  const picked: typeof rows = [];
+  for (const r of rows) {
+    const v = Number(r.total);
+    const k = dayOf(r.at);
+    const dayHit = day === "all" || k === day;
+    const eventHit = inEvent(r.eventId);
+    if (dayHit) {
+      if (r.eventId) {
+        const t = perEvent.get(r.eventId) ?? { total: 0, sales: 0 };
+        add(t, v); perEvent.set(r.eventId, t); add(out.all, v);
+      } else add(out.shop, v);
+    }
+    if (eventHit) {
+      const t = perDay.get(k) ?? { total: 0, sales: 0 };
+      add(t, v); perDay.set(k, t);
+    }
+    if (dayHit && eventHit) {
+      picked.push(r);
+      out.total += v; out.count += 1;
+      const m = r.method ?? "other";
+      out.pay[m] = (out.pay[m] ?? 0) + v;
+    }
+  }
+  const name = new Map(evs.map((e) => [e.id, e.name]));
+  out.events = evs.map((e) => ({ id: e.id, name: e.name, startedAt: e.startedAt.toISOString(), closedAt: e.closedAt ? e.closedAt.toISOString() : null, ...(perEvent.get(e.id) ?? { total: 0, sales: 0 }) }));
+  out.days = [...perDay].map(([k, t]) => ({ day: k, ...t }));
+  if (!picked.length) return out;
+
+  const shown = picked.slice(0, REPORT_ROWS);
   const count = new Map<string, number>();
   const items = new Map<string, { name: string; qty: number; amount: number }>();
-  for (const l of lines) {
-    count.set(l.orderId, (count.get(l.orderId) ?? 0) + l.qty);
-    const name = l.label ? `${l.name} (${l.label})` : l.name;
-    const it = items.get(name) ?? { name, qty: 0, amount: 0 };
-    it.qty += l.qty;
-    it.amount += l.qty * Number(l.unit);
-    items.set(name, it);
+  const shownIds = new Set(shown.map((r) => r.id));
+  // In blocks: a long report can hold more ids than one statement should carry.
+  for (let i = 0; i < picked.length; i += 1000) {
+    const lines = await db
+      .select({ orderId: orderItems.orderId, name: orderItems.productName, label: orderItems.variantLabel, qty: orderItems.quantity, unit: orderItems.unitPrice })
+      .from(orderItems)
+      .where(inArray(orderItems.orderId, picked.slice(i, i + 1000).map((r) => r.id)));
+    for (const l of lines) {
+      if (shownIds.has(l.orderId)) count.set(l.orderId, (count.get(l.orderId) ?? 0) + l.qty);
+      const n = l.label ? `${l.name} (${l.label})` : l.name;
+      const it = items.get(n) ?? { name: n, qty: 0, amount: 0 };
+      it.qty += l.qty;
+      it.amount += l.qty * Number(l.unit);
+      items.set(n, it);
+    }
   }
-  return {
-    day,
-    days,
-    sales: rows.map((r) => ({
-      id: r.id, no: formatOrderNumber(r.id), total: Number(r.total), method: r.method, items: count.get(r.id) ?? 0,
-      at: r.at.toISOString(), event: r.eventId ? eventName.get(r.eventId) ?? null : null,
-    })),
-    items: [...items.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
-  };
+  out.items = [...items.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+  out.sales = shown.map((r) => ({
+    id: r.id, no: formatOrderNumber(r.id), total: Number(r.total), method: r.method, items: count.get(r.id) ?? 0,
+    at: r.at.toISOString(), event: r.eventId ? name.get(r.eventId) ?? null : null,
+  }));
+  return out;
 }
