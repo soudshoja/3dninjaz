@@ -11,7 +11,9 @@ import { allSales, deleteSale, getMeta, putSale, setMeta, type EventOp, type Eve
 
 type Method = StoredSale["method"];
 type CartLine = SaleLine & { k: string };
-type TodayRow = { id: string; no: string; total: number; method: string | null; items: number; at: string };
+type TodayRow = { id: string; no: string; total: number; method: string | null; items: number; at: string; event?: string | null };
+type SoldItem = { name: string; qty: number; amount: number };
+type DayReport = { day: string; days: Array<{ day: string; total: number; sales: number }>; sales: TodayRow[]; items: SoldItem[] };
 
 const METHODS: { id: Method; label: string; sub: string; Icon: typeof QrCode }[] = [
   { id: "tng", label: "Touch 'n Go", sub: "Business QR", Icon: QrCode },
@@ -494,7 +496,7 @@ export function PosApp() {
           <nav className="nav" aria-label="Screens">
             <button type="button" aria-selected={screen === "counter"} onClick={() => setScreen("counter")}>Counter</button>
             <a href="/admin/pos" target="_blank" rel="noreferrer">Delivery</a>
-            <button type="button" aria-selected={screen === "today"} onClick={() => setScreen("today")}>{eventId ? "Totals" : "Today"}</button>
+            <button type="button" aria-selected={screen === "today"} onClick={() => setScreen("today")}>Totals</button>
           </nav>
           <div className="conn">
             {waiting || failed ? (
@@ -555,7 +557,8 @@ export function PosApp() {
               </div>
             </>
           ) : (
-            <TodayView rows={todayRows} sales={sales} eventName={session.mode === "event" ? session.name : null} onRetry={async (s) => { await putSale({ ...s, status: "queued", error: undefined }); await refreshSales(); void sync(); }} onDiscard={async (s) => { await deleteSale(s.id); await refreshSales(); }} />
+            <TotalsView eventRows={todayRows} sales={sales} eventName={session.mode === "event" ? session.name : null} online={online} syncedCount={syncedCount} onLogin={() => setAuth("login")}
+              onRetry={async (s) => { await putSale({ ...s, status: "queued", error: undefined }); await refreshSales(); void sync(); }} onDiscard={async (s) => { await deleteSale(s.id); await refreshSales(); }} />
           )}
         </main>
 
@@ -623,8 +626,9 @@ export function PosApp() {
 function FocusView({ products, qtyFor, flash, cart, onAdd, onStep, onCustom }: { products: CounterProduct[]; qtyFor: (pid: string, key?: string) => number; flash: string | null; cart: CartLine[]; onAdd: (p: CounterProduct, key: string) => void; onStep: (k: string, d: number) => void; onCustom: () => void }) {
   // Keyboard clickers first (the ones with a count to pick), then the single-price ones.
   // Store products first, then the till-only price list.
-  // The clicker is what sells most: it goes first.
-  const rank = (p: CounterProduct) => (p.id === "till:clicker" ? -1 : p.mode === "deal" ? 2 : p.mode === "single" ? 1 : 0);
+  // The clicker is what sells most: it goes first, with its add-on keycaps and the special ones right after.
+  const first = ["till:clicker", "till:keycaps", "till:special-clickers"];
+  const rank = (p: CounterProduct) => (first.includes(p.id) ? first.indexOf(p.id) - first.length : p.mode === "deal" ? 2 : p.mode === "single" ? 1 : 0);
   const sorted = [...products].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
   return (
     <div className="focus-list">
@@ -893,7 +897,7 @@ function DoneSheet({ sale, phone, setPhone, onSend, onNext }: { sale: StoredSale
               <p>{orderNo(sale.id)} · {MNAME[sale.method]} · {sale.status === "synced" ? "recorded in Accounting" : sale.status === "failed" ? "not saved" : "saved on this device, syncing"}</p>
             </div>
           </div>
-          {sale.status === "failed" && <p className="err">The store rejected this sale: {sale.error}. Find it under Today.</p>}
+          {sale.status === "failed" && <p className="err">The store rejected this sale: {sale.error}. Find it under Totals.</p>}
           {!sent && !queuedReceipt && (
             <>
               <div className="phone">
@@ -916,7 +920,7 @@ function DoneSheet({ sale, phone, setPhone, onSend, onNext }: { sale: StoredSale
             {sent ? <Check aria-hidden /> : <Send aria-hidden />}
             {sent ? "Sent on WhatsApp" : queuedReceipt ? "Sending when online..." : "Send receipt on WhatsApp"}
           </button>
-          {sale.receipt === "failed" && <p className="err">{sale.receiptError ?? "Could not send"}. Check the number and try again from Today.</p>}
+          {sale.receipt === "failed" && <p className="err">{sale.receiptError ?? "Could not send"}. Check the number and try again from Totals.</p>}
           <p className="sim">{queuedReceipt ? "The receipt is queued and goes out as soon as the sale reaches the store." : "The customer gets the invoice PDF from the store WhatsApp number."}</p>
         </div>
       </div>
@@ -938,14 +942,68 @@ function CustomSheet({ onClose, onAdd }: { onClose: () => void; onAdd: (name: st
   );
 }
 
-function TodayView({ rows, sales, eventName, onRetry, onDiscard }: { rows: TodayRow[]; sales: StoredSale[]; eventName: string | null; onRetry: (s: StoredSale) => void; onDiscard: (s: StoredSale) => void }) {
+const dayLabel = (day: string, today: string) => {
+  if (day === today) return "Today";
+  const noon = Date.parse(`${day}T04:00:00Z`);
+  if (dayKeyMY(noon + 86400000) === today) return "Yesterday";
+  return new Date(noon).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short" });
+};
+
+/** Totals: pick any day (or the open event) and see what was sold and how it was paid. */
+function TotalsView({ eventRows, sales, eventName, online, syncedCount, onLogin, onRetry, onDiscard }: { eventRows: TodayRow[]; sales: StoredSale[]; eventName: string | null; online: boolean; syncedCount: number; onLogin: () => void; onRetry: (s: StoredSale) => void; onDiscard: (s: StoredSale) => void }) {
+  const today = dayKeyMY(Date.now());
+  // null = the open event. Without an event the till starts on today.
+  const [day, setDay] = useState<string | null>(eventName ? null : today);
+  const [report, setReport] = useState<DayReport | null>(null);
+  const [state, setState] = useState<"loading" | "ok" | "offline" | "error">("loading");
+  const [msg, setMsg] = useState("");
+  const loginRef = useRef(onLogin);
+  loginRef.current = onLogin;
+  const ask = day ?? today; // the event view still needs the list of days
+  useEffect(() => {
+    let dead = false;
+    setState("loading");
+    void (async () => {
+      try {
+        const r = await fetch(`/api/pos/report?day=${ask}`, { cache: "no-store", credentials: "same-origin" });
+        if (dead) return;
+        if (r.status === 401) { loginRef.current(); return; }
+        const j = (await r.json()) as { ok: boolean; report?: DayReport; error?: string };
+        if (dead) return;
+        if (j.ok && j.report) { setReport(j.report); setState("ok"); } else { setMsg(j.error ?? "Could not load this day."); setState("error"); }
+      } catch { if (!dead) setState("offline"); }
+    })();
+    return () => { dead = true; };
+  }, [ask, syncedCount, online]);
+
+  // The store's answer, plus sales still waiting on this device. With no answer: everything this device has.
+  const store = day && report?.day === day ? report : null;
+  const seen = new Set(store?.sales.map((r) => r.id));
+  const local = day ? sales.filter((s) => dayKeyMY(s.at) === day && !seen.has(s.id) && (store ? s.status === "queued" : s.status !== "failed")) : [];
+  const rows: TodayRow[] = day
+    ? [...(store?.sales ?? []), ...local.map((s) => ({ id: s.id, no: orderNo(s.id), total: s.total, method: s.method, items: s.lines.reduce((n, l) => n + l.qty, 0), at: new Date(s.at).toISOString(), event: s.eventName ?? null }))].sort((a, b) => b.at.localeCompare(a.at))
+    : eventRows;
+  const sold = new Map<string, SoldItem>((store?.items ?? []).map((i) => [i.name, { ...i }]));
+  for (const s of local) for (const l of s.lines) {
+    const name = l.label ? `${l.name} (${l.label})` : l.name;
+    const it = sold.get(name) ?? { name, qty: 0, amount: 0 };
+    sold.set(name, { name, qty: it.qty + l.qty, amount: it.amount + lineTotal(l) });
+  }
+  const items = [...sold.values()].sort((a, b) => b.amount - a.amount);
+  const days = [...(report?.days ?? [])];
+  for (const d of [today, ...(day ? [day] : [])]) if (!days.some((x) => x.day === d)) days.push({ day: d, total: 0, sales: 0 });
+  days.sort((a, b) => b.day.localeCompare(a.day));
+  const chips = days.filter((d, i) => i < 14 || d.day === day);
+
   const by = (m: string) => rows.filter((r) => r.method === m).reduce((n, r) => n + r.total, 0);
   const sum = rows.reduce((n, r) => n + r.total, 0);
   const max = Math.max(1, by("tng"), by("cash"), by("bank_transfer"));
   const bad = sales.filter((s) => s.status === "failed");
   const pendingIds = new Set(sales.filter((s) => s.status === "queued").map((s) => s.id));
+  const title = day ? dayLabel(day, today) : eventName;
+  const loading = !!day && !store && state === "loading" && !local.length;
   const bar = (m: string, cls: string) => (
-    <div className="bar" key={m}><span>{MNAME[m]}</span><span className="track"><span className={`fill ${cls}`} style={{ width: `${(by(m) / max) * 100}%` }} /></span><span>{rm(by(m))}</span></div>
+    <div className="bar" key={m}><span>{MNAME[m]}</span><span className="track">{by(m) > 0 ? <span className={`fill ${cls}`} style={{ width: `${(by(m) / max) * 100}%` }} /> : null}</span><span>{rm(by(m))}</span></div>
   );
   return (
     <div className="pagewrap">
@@ -966,22 +1024,45 @@ function TodayView({ rows, sales, eventName, onRetry, onDiscard }: { rows: Today
           </ul>
         </div>
       )}
-      <div className="kpis">
-        <div className="kpi"><small>{eventName ? `Taken at ${eventName}` : "Sales today"}</small><strong>{rm(sum)}</strong></div>
-        <div className="kpi"><small>Number of sales</small><strong>{rows.length}</strong></div>
-        <div className="kpi"><small>Cash to count in the drawer</small><strong>{rm(by("cash"))}</strong></div>
+      <div className="days">
+        <div className="daychips" role="group" aria-label="Choose a day">
+          {eventName && <button type="button" className="daychip" aria-pressed={day === null} onClick={() => setDay(null)}><b>This event</b><small>{rm(eventRows.reduce((n, r) => n + r.total, 0))}</small></button>}
+          {chips.map((d) => (
+            <button key={d.day} type="button" className="daychip" aria-pressed={day === d.day} onClick={() => setDay(d.day)}>
+              <b>{dayLabel(d.day, today)}</b><small>{d.day === day && !loading ? rm(sum) : report ? rm(d.total) : "..."}</small>
+            </button>
+          ))}
+        </div>
+        <label className="daypick"><span>Other date</span><input type="date" value={day ?? ""} max={today} min={dayKeyMY(Date.now() - 89 * 86400000)} onChange={(e) => { if (e.target.value) setDay(e.target.value); }} /></label>
+      </div>
+      {day && state === "offline" && <p className="daynote" role="status">No connection. This shows only the sales made on this device.</p>}
+      {day && state === "error" && <p className="daynote" role="alert">{msg}</p>}
+      <div className="kpis" aria-busy={loading}>
+        <div className="kpi"><small>{day ? `Sales, ${title}` : `Taken at ${title}`}</small><strong>{loading ? "..." : rm(sum)}</strong></div>
+        <div className="kpi"><small>Number of sales</small><strong>{loading ? "..." : rows.length}</strong></div>
+        <div className="kpi"><small>{day && day !== today ? "Cash taken" : "Cash to count in the drawer"}</small><strong>{loading ? "..." : rm(by("cash"))}</strong></div>
       </div>
       <div className="card"><h2>By how they paid</h2><div className="bars">{bar("tng", "")}{bar("cash", "cash")}{bar("bank_transfer", "bank")}</div></div>
+      {day && items.length > 0 && (
+        <div className="card">
+          <h2>Items sold</h2>
+          <ul className="slist sold">
+            {items.map((i) => (
+              <li key={i.name}><div><strong>{i.qty} ×</strong> {i.name}</div><div className="a">{rm(i.amount)}</div></li>
+            ))}
+          </ul>
+        </div>
+      )}
       <div className="card">
         <h2>Sales</h2>
-        {rows.length === 0 ? <p>{eventName ? "No sales at this event yet." : "No sales yet today."}</p> : (
+        {rows.length === 0 ? <p>{loading ? "Loading..." : day ? (day === today ? "No sales yet today." : "No sales on this day.") : "No sales at this event yet."}</p> : (
           <ul className="slist">
             {rows.map((r) => (
               <li key={r.id}>
                 <div><strong>{r.no}</strong>{pendingIds.has(r.id) && <span className="tag q" style={{ marginLeft: 8 }}>waiting to sync</span>}</div>
                 <div className="a">{rm(r.total)}</div>
-                <div className="m">{r.items} {r.items === 1 ? "item" : "items"} · {r.method ? MNAME[r.method] ?? r.method : "?"}</div>
-                <div className="m" style={{ justifySelf: "end" }}>{eventName ? dateMY(r.at) + ", " : ""}{timeMY(r.at)}</div>
+                <div className="m">{r.items} {r.items === 1 ? "item" : "items"} · {r.method ? MNAME[r.method] ?? r.method : "?"}{r.event ? ` · ${r.event}` : ""}</div>
+                <div className="m" style={{ justifySelf: "end" }}>{day ? "" : dateMY(r.at) + ", "}{timeMY(r.at)}</div>
               </li>
             ))}
           </ul>
