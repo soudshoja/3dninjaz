@@ -3,35 +3,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Banknote, Check, Delete, FileText, Landmark, LayoutGrid, MousePointerClick,
-  Pause, Plus, QrCode, Send, Tag, Keyboard, X, History, CalendarDays, ChevronRight, Store, Download, Share, SquarePlus,
+  Pause, Plus, QrCode, Send, Tag, Keyboard, X, History, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ShoppingBag, Store, Download, Share, SquarePlus,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import type { CounterProduct } from "@/lib/pos-counter-types";
+import { ProductWall, WALL_PHOTOS } from "./product-wall";
+import { ReportView } from "./report-view";
+import { PaidPane, SalePane } from "./sale-pane";
+import { dateMY, dayKeyMY, lineTotal, MNAME, orderNo, phoneMsisdn, rm, rmBig, timeMY, weekdayMY, type CartLine } from "./shared";
 import { allSales, deleteSale, getMeta, putSale, setMeta, type EventOp, type EventRow, type SaleLine, type StoredSale, type TillSession } from "./queue";
 
 type Method = StoredSale["method"];
-type CartLine = SaleLine & { k: string };
-type TodayRow = { id: string; no: string; total: number; method: string | null; items: number; at: string; event?: string | null };
-type SoldItem = { name: string; qty: number; amount: number };
-type DayReport = { day: string; days: Array<{ day: string; total: number; sales: number }>; sales: TodayRow[]; items: SoldItem[] };
+type TodayRow = { id: string; no: string; total: number; method: string | null; items: number; at: string };
 
 const METHODS: { id: Method; label: string; sub: string; Icon: typeof QrCode }[] = [
   { id: "tng", label: "Touch 'n Go", sub: "Business QR", Icon: QrCode },
   { id: "cash", label: "Cash", sub: "Keypad and change", Icon: Banknote },
   { id: "bank_transfer", label: "Bank transfer", sub: "Maybank", Icon: Landmark },
 ];
-const MNAME: Record<string, string> = { tng: "Touch 'n Go", cash: "Cash", bank_transfer: "Bank transfer" };
-
-const rm = (n: number) => "RM " + (Math.round(n * 100) / 100).toFixed(2);
-const orderNo = (id: string) => "PN-" + id.replace(/-/g, "").slice(-8).toUpperCase();
-const lineTotal = (l: SaleLine) => l.qty * l.unit;
 const buzz = () => { try { navigator.vibrate?.(8); } catch { /* not supported */ } };
-const timeMY = (ms: number | string) =>
-  new Date(ms).toLocaleTimeString("en-MY", { timeZone: "Asia/Kuala_Lumpur", hour: "numeric", minute: "2-digit" });
-const dayKeyMY = (ms: number | string) =>
-  new Date(ms).toLocaleDateString("en-CA", { timeZone: "Asia/Kuala_Lumpur" });
-const dateMY = (ms: number | string) =>
-  new Date(ms).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", day: "numeric", month: "short" });
 const newId = () => crypto.randomUUID();
 
 /**
@@ -105,8 +95,20 @@ export function PosApp() {
   // undefined = still reading the device, null = nothing chosen yet (show the opening screen).
   const [session, setSession] = useState<TillSession | null | undefined>(undefined);
   const [events, setEvents] = useState<EventRow[]>([]);
-  const [sheet, setSheet] = useState<null | { kind: "ticket" } | { kind: "custom" } | { kind: "event" } | { kind: "install" } | { kind: "pay"; method: Method; cash: string } | { kind: "done"; id: string; phone: string; cc: string }>(null);
+  const [sheet, setSheet] = useState<null | { kind: "ticket" } | { kind: "custom" } | { kind: "event" } | { kind: "install" } | { kind: "qr" } | { kind: "pay"; method: Method; cash: string } | { kind: "done"; id: string; phone: string; cc: string }>(null);
   const [today, setToday] = useState<TodayRow[]>([]);
+  // iPad and wider: pictures on the left, sale and payment on the right, no pop-ups.
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const m = matchMedia("(min-width: 720px)");
+    const on = () => setWide(m.matches);
+    on();
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  /** The sale just paid, shown in the sale column until the next one starts. */
+  const [paid, setPaid] = useState<{ id: string; change: number } | null>(null);
+  const [paidPhone, setPaidPhone] = useState("");
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [needsInstall, setNeedsInstall] = useState(false);
   const [canInstall, setCanInstall] = useState(false); // not running as an installed app yet
@@ -115,6 +117,8 @@ export function PosApp() {
   const triedDevice = useRef(false);
   const [tngQr, setTngQr] = useState<string | null>(null);
   const syncing = useRef(false);
+  const syncAgain = useRef(false);
+  const syncRef = useRef<() => Promise<void>>(async () => {});
   const charging = useRef(false);
   // Every read-then-write of the queued event changes goes through this chain,
   // so a change made while a sync is finishing is never overwritten.
@@ -177,7 +181,7 @@ export function PosApp() {
       setLoadErr(null);
       setAuth("ready");
       void setMeta("catalog", j.products);
-      void saveForOffline(j.products.map((x) => x.image));
+      void saveForOffline([...j.products.map((x) => x.image), ...WALL_PHOTOS]);
     } catch {
       const cached = await getMeta<CounterProduct[]>("catalog");
       if (cached && cached.length) { setProducts(cached); setAuth("ready"); }
@@ -226,7 +230,9 @@ export function PosApp() {
 
   /* ---------- sync queue ---------- */
   const sync = useCallback(async () => {
-    if (syncing.current || !navigator.onLine) return;
+    if (!navigator.onLine) return;
+    // Asked again while busy (a second quick sale): go round once more afterwards.
+    if (syncing.current) { syncAgain.current = true; return; }
     syncing.current = true;
     try {
       // Event changes first, so the store knows an event before its sales arrive.
@@ -247,6 +253,13 @@ export function PosApp() {
       }
       for (const s of await allSales()) {
         let cur = s;
+        // The customer's number or a receipt request may be saved while a request is
+        // on its way, so only the fields that changed are written over the latest copy.
+        const patch = async (p: Partial<StoredSale>) => {
+          const latest = (await allSales()).find((x) => x.id === s.id) ?? cur;
+          cur = { ...latest, ...p };
+          await putSale(cur);
+        };
         if (cur.status === "queued") {
           let res: Response;
           try {
@@ -264,8 +277,7 @@ export function PosApp() {
           if (res.status === 401) { setAuth("login"); break; }
           if (res.status >= 500) break; // server trouble: retry later
           const j = (await res.json().catch(() => ({ ok: false, error: "Bad reply" }))) as { ok: boolean; orderNumber?: string; error?: string };
-          cur = j.ok ? { ...cur, status: "synced", orderNumber: j.orderNumber, error: undefined } : { ...cur, status: "failed", error: j.error ?? "Rejected" };
-          await putSale(cur);
+          await patch(j.ok ? { status: "synced", orderNumber: j.orderNumber, error: undefined } : { status: "failed", error: j.error ?? "Rejected" });
         }
         if (cur.status === "synced" && cur.contact === "queued" && cur.phone && cur.receipt !== "queued") {
           try {
@@ -275,7 +287,7 @@ export function PosApp() {
             });
             if (r.status === 401) { setAuth("login"); break; }
             // Kept (200) or refused for good (422): either way stop retrying.
-            if (r.status === 200 || r.status === 422) { cur = { ...cur, contact: "saved" }; await putSale(cur); }
+            if (r.status === 200 || r.status === 422) await patch({ contact: "saved" });
           } catch { /* retry next round */ }
         }
         if (cur.status === "synced" && cur.receipt === "queued" && cur.phone) {
@@ -287,16 +299,17 @@ export function PosApp() {
             if (r.status === 401) { setAuth("login"); break; }
             if (r.status >= 500) continue;
             const j = (await r.json().catch(() => ({ ok: false, error: "Bad reply" }))) as { ok: boolean; error?: string };
-            cur = j.ok ? { ...cur, receipt: "sent", contact: "saved", receiptError: undefined } : { ...cur, receipt: "failed", receiptError: j.error ?? "Could not send" };
-            await putSale(cur);
+            await patch(j.ok ? { receipt: "sent", contact: "saved", receiptError: undefined } : { receipt: "failed", receiptError: j.error ?? "Could not send" });
           } catch { /* retry next round */ }
         }
       }
     } finally {
       syncing.current = false;
       await refreshSales();
+      if (syncAgain.current) { syncAgain.current = false; window.setTimeout(() => void syncRef.current(), 0); }
     }
   }, [refreshSales, withOps]);
+  syncRef.current = sync;
 
   useEffect(() => {
     if (auth !== "ready") return;
@@ -327,7 +340,7 @@ export function PosApp() {
   useEffect(() => { setToday([]); }, [eventId]);
   // An event shows its running total on the counter too, so it loads on every screen.
   const syncedCount = sales.filter((s) => s.status === "synced").length;
-  useEffect(() => { if (auth === "ready" && (screen === "today" || eventId)) void loadToday(); }, [screen, auth, loadToday, eventId, syncedCount]);
+  useEffect(() => { if (auth === "ready") void loadToday(); }, [auth, loadToday, eventId, syncedCount]);
 
   const todayRows = useMemo(() => {
     const seen = new Set(today.map((t) => t.id));
@@ -349,6 +362,7 @@ export function PosApp() {
     void sync().then(loadEvents);
   }
   function openSession(next: TillSession | null) {
+    if (paid) nextSale();
     setSession(next);
     void setMeta("session", next);
     setSheet(null);
@@ -398,6 +412,7 @@ export function PosApp() {
   };
 
   function addLine(line: SaleLine, flashId?: string) {
+    if (paid) nextSale();
     const k = cartKey(line);
     setCart((c) => {
       const hit = c.find((x) => x.k === k);
@@ -420,28 +435,30 @@ export function PosApp() {
   }
 
   /* ---------- create sale (written locally first) ---------- */
-  async function completeSale(method: Method) {
+  async function completeSale(method: Method, more?: { phone: string | null; change: number }) {
     // A second tap while the first is being saved must not ring up a second sale.
     if (!cart.length || charging.current) return;
     charging.current = true;
-    try { await saveSale(method); } finally { charging.current = false; }
+    try { await saveSale(method, more); } finally { charging.current = false; }
   }
-  async function saveSale(method: Method) {
+  async function saveSale(method: Method, more?: { phone: string | null; change: number }) {
     const sale: StoredSale = {
       id: newId(), at: Date.now(), method,
       lines: cart.map(({ k: _k, ...l }) => l as SaleLine),
       total, status: "queued", receipt: "none",
       ...(session?.mode === "event" ? { eventId: session.id, eventName: session.name, eventStartedAt: session.startedAt } : {}),
+      ...(more?.phone ? { phone: more.phone, contact: "queued" as const } : {}),
     };
     await putSale(sale);
     setCart([]);
     await refreshSales();
-    setSheet({ kind: "done", id: sale.id, phone: "", cc: "+60" });
+    if (more) { setPaidPhone(""); setPaid({ id: sale.id, change: more.change }); }
+    else setSheet({ kind: "done", id: sale.id, phone: "", cc: "+60" });
     void sync();
   }
 
   async function sendReceipt(id: string, phone: string, cc: string) {
-    const digits = phone.replace(/\D/g, "").replace(/^0/, "");
+    const digits = phone.replace(/\D/g, "").replace(/^60(?=1)/, "").replace(/^0/, "");
     const s = salesRef.current.find((x) => x.id === id);
     if (!s || digits.length < 8) return;
     await putSale({ ...s, phone: cc.replace("+", "") + digits, receipt: "queued", receiptError: undefined });
@@ -450,12 +467,19 @@ export function PosApp() {
   }
   /** Keep the customer's number with the sale, no receipt. */
   async function saveContact(id: string, phone: string, cc: string) {
-    const digits = phone.replace(/\D/g, "").replace(/^0/, "");
+    const digits = phone.replace(/\D/g, "").replace(/^60(?=1)/, "").replace(/^0/, "");
     const s = salesRef.current.find((x) => x.id === id);
     if (!s || digits.length < 8 || s.receipt === "queued" || s.receipt === "sent") return;
     await putSale({ ...s, phone: cc.replace("+", "") + digits, contact: "queued" });
     await refreshSales();
     void sync();
+  }
+
+  /** Leave the paid sale. A number typed after paying is still kept with it. */
+  function nextSale() {
+    if (paid && phoneMsisdn(paidPhone)) void saveContact(paid.id, paidPhone, "+60");
+    setPaid(null);
+    setPaidPhone("");
   }
 
   /* ---------- derived ---------- */
@@ -466,6 +490,9 @@ export function PosApp() {
   }, [products, cat, query]);
   // A short till (the lunchbox + keyboard clickers) gets big cards instead of a catalog grid.
   const focus = products.length > 0 && products.length <= 8;
+  const paidSale = paid ? sales.find((x) => x.id === paid.id) ?? null : null;
+  // A new sale starts with a clean payment form (method, cash and phone).
+  const saleNo = sales.length + "|" + (cart.length ? "on" : "off");
   const waiting = sales.filter((s) => s.status === "queued" || (s.status === "synced" && (s.receipt === "queued" || s.contact === "queued"))).length;
   const failed = sales.filter((s) => s.status === "failed").length;
 
@@ -490,13 +517,29 @@ export function PosApp() {
 
   return (
     <div className="pos-root">
-      <div className={`app${screen !== "counter" ? " other" : focus ? " focus" : ""}`}>
+      <div className={`app${wide ? ` wide${screen === "counter" ? "" : " rep"}` : screen !== "counter" ? " other" : focus ? " focus" : ""}`}>
+        {wide ? (
+          <header className="top wtop">
+            <div className="brand">3D <b>Ninjaz</b></div>
+            <button type="button" className="wt-ev" onClick={() => setSheet({ kind: "event" })} aria-label={`${session.mode === "event" ? `Event: ${session.name}` : "Shop counter"}. Change event or till settings`}>
+              {eventId ? <CalendarDays aria-hidden /> : <Store aria-hidden />}
+              <span><b>{session.mode === "event" ? session.name : "Shop counter"}</b><small>{weekdayMY(Date.now())}</small></span>
+              <ChevronDown aria-hidden />
+            </button>
+            <div className="wt-sum"><small>{eventId ? "This event" : "Today"} · {todayRows.length} {todayRows.length === 1 ? "sale" : "sales"}</small><strong>{rmBig(takings)}</strong></div>
+            {waiting || failed ? (
+              <button type="button" className={`syncpill${failed ? " warn" : ""}`} onClick={() => { if (failed) setScreen("today"); else void sync(); }}>{failed ? `${failed} to fix` : `${waiting} waiting`}</button>
+            ) : null}
+            {online && (waiting || failed) ? null : <span className={`wt-net${online ? "" : " off"}`}><i />{online ? "Online" : "Offline"}</span>}
+            <button type="button" className="wt-rep" onClick={() => setScreen(screen === "counter" ? "today" : "counter")}>{screen === "counter" ? <><ChartNoAxesColumn aria-hidden /> Report</> : <><ShoppingBag aria-hidden /> Sell</>}</button>
+          </header>
+        ) : (
         <header className="top">
           <div className="brand">3D <b>Ninjaz</b><span> POS</span></div>
           <nav className="nav" aria-label="Screens">
             <button type="button" aria-selected={screen === "counter"} onClick={() => setScreen("counter")}>Counter</button>
             <a href="/admin/pos" target="_blank" rel="noreferrer">Delivery</a>
-            <button type="button" aria-selected={screen === "today"} onClick={() => setScreen("today")}>Totals</button>
+            <button type="button" aria-selected={screen === "today"} onClick={() => setScreen("today")}>Report</button>
           </nav>
           <div className="conn">
             {waiting || failed ? (
@@ -508,8 +551,9 @@ export function PosApp() {
             <button type="button" className="signout" onClick={async () => { await authClient.signOut(); setAuth("login"); }}>Sign out</button>
           </div>
         </header>
+        )}
 
-        {screen === "counter" && !focus && (
+        {screen === "counter" && !focus && !wide && (
           <nav className="rail" aria-label="Categories">
             {cats.map((c) => {
               const I = catIcon(c);
@@ -532,7 +576,7 @@ export function PosApp() {
               </span>
             </div>
           )}
-          {screen === "counter" && (
+          {screen === "counter" && !wide && (
             <button type="button" className={`evbar${eventId ? " on" : ""}`} onClick={() => setSheet({ kind: "event" })} aria-label={eventId ? `Event: ${session.mode === "event" ? session.name : ""}. Open event details` : "Shop counter. Open or switch event"}>
               {eventId ? <CalendarDays aria-hidden /> : <Store aria-hidden />}
               <span className="evn">
@@ -544,7 +588,9 @@ export function PosApp() {
             </button>
           )}
           {loadErr && <div className="banner warn"><span>{loadErr}</span><button type="button" onClick={() => void loadCatalog()}>Try again</button></div>}
-          {screen === "counter" && focus ? (
+          {screen === "counter" && wide ? (
+            <ProductWall products={products} qtyFor={qtyFor} onAdd={addOption} onCustom={() => setSheet({ kind: "custom" })} />
+          ) : screen === "counter" && focus ? (
             <FocusView products={products} qtyFor={qtyFor} flash={flash} cart={cart} onAdd={addOption} onStep={step} onCustom={() => setSheet({ kind: "custom" })} />
           ) : screen === "counter" ? (
             <>
@@ -557,23 +603,33 @@ export function PosApp() {
               </div>
             </>
           ) : (
-            <TotalsView eventRows={todayRows} sales={sales} eventName={session.mode === "event" ? session.name : null} online={online} syncedCount={syncedCount} onLogin={() => setAuth("login")}
+            <ReportView sales={sales} events={events} eventId={eventId} online={online} syncedCount={syncedCount} onLogin={() => setAuth("login")}
               onRetry={async (s) => { await putSale({ ...s, status: "queued", error: undefined }); await refreshSales(); void sync(); }} onDiscard={async (s) => { await deleteSale(s.id); await refreshSales(); }} />
           )}
         </main>
 
         {screen === "counter" && (
           <aside className="ticket" aria-label="Current sale">
-            <Ticket cart={cart} total={total} count={count} held={held.length} armed={armed}
+            {wide ? (paidSale ? (
+              <PaidPane sale={paidSale} online={online} change={paid?.change ?? 0} typed={paidPhone} setTyped={setPaidPhone} onNext={nextSale}
+                onSend={(p) => { void sendReceipt(paidSale.id, p, "+60"); setPaidPhone(""); }} />
+            ) : (
+              <SalePane key={saleNo} cart={cart} total={total} count={count} held={held.length} armed={armed} qr={tngQr} onStep={step}
+                onQr={(f) => { void readQr(f).then((u) => { if (u) { setTngQr(u); void setMeta("tngQr", u); } }); }} onBigQr={() => setSheet({ kind: "qr" })}
+                onHold={() => { setHeld((h) => [...h, cart]); setCart([]); }}
+                onRecall={() => { const last = held[held.length - 1]; if (last) { setCart(last); setHeld((h) => h.slice(0, -1)); } }}
+                onClear={() => { if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3000); } else { setArmed(false); setCart([]); } }}
+                onPaid={(m, phone, change) => void completeSale(m, { phone, change })} />
+            )) : <Ticket cart={cart} total={total} count={count} held={held.length} armed={armed}
               onStep={step} onCharge={() => setSheet({ kind: "pay", method: "tng", cash: "" })}
               onHold={() => { setHeld((h) => [...h, cart]); setCart([]); }}
               onRecall={() => { const last = held[held.length - 1]; if (last) { setCart(last); setHeld((h) => h.slice(0, -1)); } }}
-              onClear={() => { if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3000); } else { setArmed(false); setCart([]); } }} />
+              onClear={() => { if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3000); } else { setArmed(false); setCart([]); } }} />}
           </aside>
         )}
       </div>
 
-      {screen === "counter" && (
+      {screen === "counter" && !wide && (
         <div className="bbar">
           <div className="m"><small>{count} {count === 1 ? "item" : "items"}</small><strong>{rm(total)}</strong></div>
           <button type="button" className="charge" onClick={() => setSheet(count ? { kind: "pay", method: "tng", cash: "" } : { kind: "ticket" })}>{count ? "Charge" : "Review sale"}</button>
@@ -583,6 +639,12 @@ export function PosApp() {
       {sheet && (
         <div className="scrim" onClick={(e) => { if (e.target === e.currentTarget && sheet.kind !== "done") setSheet(null); }}>
           {sheet.kind === "custom" && <CustomSheet onClose={() => setSheet(null)} onAdd={(name, price) => { addLine({ kind: "custom", name, price, qty: 1, label: "", unit: price }); setSheet(null); }} />}
+          {sheet.kind === "qr" && (
+            <div className="sheet" role="dialog" aria-modal="true" aria-label="Touch 'n Go QR">
+              <div className="sh-h"><h2>Pay {rm(total)}</h2><button type="button" className="x" onClick={() => setSheet(null)} aria-label="Close"><X aria-hidden /></button></div>
+              <div className="qr-big"><QrBox qr={tngQr} onQr={(u) => { setTngQr(u); void setMeta("tngQr", u); }} /></div>
+            </div>
+          )}
           {sheet.kind === "install" && <InstallSheet isIos={isIos} onClose={() => setSheet(null)} />}
           {sheet.kind === "event" && (
             <EventSheet session={session} rows={todayRows} takings={takings} waiting={waiting} online={online}
@@ -848,19 +910,22 @@ function PaySheet({ total, method, cash, qr, onQr, setMethod, setCash, onClose, 
 }
 
 /** The Touch 'n Go business QR lives on this device: pick the photo once, it works offline. */
+async function readQr(f: File): Promise<string | null> {
+  try {
+    const bmp = await createImageBitmap(f);
+    const scale = Math.min(1, 720 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+    cv.getContext("2d")?.drawImage(bmp, 0, 0, cv.width, cv.height);
+    return cv.toDataURL("image/jpeg", 0.92);
+  } catch { return null; /* unreadable image: keep the old one */ }
+}
 function QrBox({ qr, onQr }: { qr: string | null; onQr: (dataUrl: string) => void }) {
   async function pick(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (!f) return;
-    try {
-      const bmp = await createImageBitmap(f);
-      const scale = Math.min(1, 720 / Math.max(bmp.width, bmp.height));
-      const cv = document.createElement("canvas");
-      cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
-      cv.getContext("2d")?.drawImage(bmp, 0, 0, cv.width, cv.height);
-      onQr(cv.toDataURL("image/jpeg", 0.92));
-    } catch { /* unreadable image: keep the old one */ }
+    const url = f ? await readQr(f) : null;
+    if (url) onQr(url);
   }
   return (
     <div style={{ display: "grid", gap: 8, justifyItems: "center" }}>
@@ -897,7 +962,7 @@ function DoneSheet({ sale, phone, setPhone, onSend, onNext }: { sale: StoredSale
               <p>{orderNo(sale.id)} · {MNAME[sale.method]} · {sale.status === "synced" ? "recorded in Accounting" : sale.status === "failed" ? "not saved" : "saved on this device, syncing"}</p>
             </div>
           </div>
-          {sale.status === "failed" && <p className="err">The store rejected this sale: {sale.error}. Find it under Totals.</p>}
+          {sale.status === "failed" && <p className="err">The store rejected this sale: {sale.error}. Find it under Report.</p>}
           {!sent && !queuedReceipt && (
             <>
               <div className="phone">
@@ -920,7 +985,7 @@ function DoneSheet({ sale, phone, setPhone, onSend, onNext }: { sale: StoredSale
             {sent ? <Check aria-hidden /> : <Send aria-hidden />}
             {sent ? "Sent on WhatsApp" : queuedReceipt ? "Sending when online..." : "Send receipt on WhatsApp"}
           </button>
-          {sale.receipt === "failed" && <p className="err">{sale.receiptError ?? "Could not send"}. Check the number and try again from Totals.</p>}
+          {sale.receipt === "failed" && <p className="err">{sale.receiptError ?? "Could not send"}. Check the number and try again from the store admin.</p>}
           <p className="sim">{queuedReceipt ? "The receipt is queued and goes out as soon as the sale reaches the store." : "The customer gets the invoice PDF from the store WhatsApp number."}</p>
         </div>
       </div>
@@ -938,136 +1003,6 @@ function CustomSheet({ onClose, onAdd }: { onClose: () => void; onAdd: (name: st
       <div className="field"><label htmlFor="cn">What is it?</label><input id="cn" type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Special request" autoComplete="off" /></div>
       <div className="field"><label htmlFor="cp">Price (RM)</label><input id="cp" type="number" inputMode="decimal" min="0" step="0.5" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="0.00" /></div>
       <button type="button" className="charge" disabled={!Number.isFinite(p) || p < 0} onClick={() => onAdd(name.trim() || "Custom item", p)}>Add to sale</button>
-    </div>
-  );
-}
-
-const dayLabel = (day: string, today: string) => {
-  if (day === today) return "Today";
-  const noon = Date.parse(`${day}T04:00:00Z`);
-  if (dayKeyMY(noon + 86400000) === today) return "Yesterday";
-  return new Date(noon).toLocaleDateString("en-MY", { timeZone: "Asia/Kuala_Lumpur", weekday: "short", day: "numeric", month: "short" });
-};
-
-/** Totals: pick any day (or the open event) and see what was sold and how it was paid. */
-function TotalsView({ eventRows, sales, eventName, online, syncedCount, onLogin, onRetry, onDiscard }: { eventRows: TodayRow[]; sales: StoredSale[]; eventName: string | null; online: boolean; syncedCount: number; onLogin: () => void; onRetry: (s: StoredSale) => void; onDiscard: (s: StoredSale) => void }) {
-  const today = dayKeyMY(Date.now());
-  // null = the open event. Without an event the till starts on today.
-  const [day, setDay] = useState<string | null>(eventName ? null : today);
-  const [report, setReport] = useState<DayReport | null>(null);
-  const [state, setState] = useState<"loading" | "ok" | "offline" | "error">("loading");
-  const [msg, setMsg] = useState("");
-  const loginRef = useRef(onLogin);
-  loginRef.current = onLogin;
-  const ask = day ?? today; // the event view still needs the list of days
-  useEffect(() => {
-    let dead = false;
-    setState("loading");
-    void (async () => {
-      try {
-        const r = await fetch(`/api/pos/report?day=${ask}`, { cache: "no-store", credentials: "same-origin" });
-        if (dead) return;
-        if (r.status === 401) { loginRef.current(); return; }
-        const j = (await r.json()) as { ok: boolean; report?: DayReport; error?: string };
-        if (dead) return;
-        if (j.ok && j.report) { setReport(j.report); setState("ok"); } else { setMsg(j.error ?? "Could not load this day."); setState("error"); }
-      } catch { if (!dead) setState("offline"); }
-    })();
-    return () => { dead = true; };
-  }, [ask, syncedCount, online]);
-
-  // The store's answer, plus sales still waiting on this device. With no answer: everything this device has.
-  const store = day && report?.day === day ? report : null;
-  const seen = new Set(store?.sales.map((r) => r.id));
-  const local = day ? sales.filter((s) => dayKeyMY(s.at) === day && !seen.has(s.id) && (store ? s.status === "queued" : s.status !== "failed")) : [];
-  const rows: TodayRow[] = day
-    ? [...(store?.sales ?? []), ...local.map((s) => ({ id: s.id, no: orderNo(s.id), total: s.total, method: s.method, items: s.lines.reduce((n, l) => n + l.qty, 0), at: new Date(s.at).toISOString(), event: s.eventName ?? null }))].sort((a, b) => b.at.localeCompare(a.at))
-    : eventRows;
-  const sold = new Map<string, SoldItem>((store?.items ?? []).map((i) => [i.name, { ...i }]));
-  for (const s of local) for (const l of s.lines) {
-    const name = l.label ? `${l.name} (${l.label})` : l.name;
-    const it = sold.get(name) ?? { name, qty: 0, amount: 0 };
-    sold.set(name, { name, qty: it.qty + l.qty, amount: it.amount + lineTotal(l) });
-  }
-  const items = [...sold.values()].sort((a, b) => b.amount - a.amount);
-  const days = [...(report?.days ?? [])];
-  for (const d of [today, ...(day ? [day] : [])]) if (!days.some((x) => x.day === d)) days.push({ day: d, total: 0, sales: 0 });
-  days.sort((a, b) => b.day.localeCompare(a.day));
-  const chips = days.filter((d, i) => i < 14 || d.day === day);
-
-  const by = (m: string) => rows.filter((r) => r.method === m).reduce((n, r) => n + r.total, 0);
-  const sum = rows.reduce((n, r) => n + r.total, 0);
-  const max = Math.max(1, by("tng"), by("cash"), by("bank_transfer"));
-  const bad = sales.filter((s) => s.status === "failed");
-  const pendingIds = new Set(sales.filter((s) => s.status === "queued").map((s) => s.id));
-  const title = day ? dayLabel(day, today) : eventName;
-  const loading = !!day && !store && state === "loading" && !local.length;
-  const bar = (m: string, cls: string) => (
-    <div className="bar" key={m}><span>{MNAME[m]}</span><span className="track">{by(m) > 0 ? <span className={`fill ${cls}`} style={{ width: `${(by(m) / max) * 100}%` }} /> : null}</span><span>{rm(by(m))}</span></div>
-  );
-  return (
-    <div className="pagewrap">
-      {bad.length > 0 && (
-        <div className="card">
-          <h2>Needs attention</h2>
-          <ul className="slist">
-            {bad.map((s) => (
-              <li key={s.id}>
-                <div><strong>{orderNo(s.id)}</strong> <span className="tag bad">not saved</span></div><div className="a">{rm(s.total)}</div>
-                <div className="m">{s.error}</div>
-                <div style={{ justifySelf: "end", display: "flex", gap: 8 }}>
-                  <button type="button" className="sm" onClick={() => onRetry(s)}>Try again</button>
-                  <button type="button" className="sm" onClick={() => onDiscard(s)}>Discard</button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="days">
-        <div className="daychips" role="group" aria-label="Choose a day">
-          {eventName && <button type="button" className="daychip" aria-pressed={day === null} onClick={() => setDay(null)}><b>This event</b><small>{rm(eventRows.reduce((n, r) => n + r.total, 0))}</small></button>}
-          {chips.map((d) => (
-            <button key={d.day} type="button" className="daychip" aria-pressed={day === d.day} onClick={() => setDay(d.day)}>
-              <b>{dayLabel(d.day, today)}</b><small>{d.day === day && !loading ? rm(sum) : report ? rm(d.total) : "..."}</small>
-            </button>
-          ))}
-        </div>
-        <label className="daypick"><span>Other date</span><input type="date" value={day ?? ""} max={today} min={dayKeyMY(Date.now() - 89 * 86400000)} onChange={(e) => { if (e.target.value) setDay(e.target.value); }} /></label>
-      </div>
-      {day && state === "offline" && <p className="daynote" role="status">No connection. This shows only the sales made on this device.</p>}
-      {day && state === "error" && <p className="daynote" role="alert">{msg}</p>}
-      <div className="kpis" aria-busy={loading}>
-        <div className="kpi"><small>{day ? `Sales, ${title}` : `Taken at ${title}`}</small><strong>{loading ? "..." : rm(sum)}</strong></div>
-        <div className="kpi"><small>Number of sales</small><strong>{loading ? "..." : rows.length}</strong></div>
-        <div className="kpi"><small>{day && day !== today ? "Cash taken" : "Cash to count in the drawer"}</small><strong>{loading ? "..." : rm(by("cash"))}</strong></div>
-      </div>
-      <div className="card"><h2>By how they paid</h2><div className="bars">{bar("tng", "")}{bar("cash", "cash")}{bar("bank_transfer", "bank")}</div></div>
-      {day && items.length > 0 && (
-        <div className="card">
-          <h2>Items sold</h2>
-          <ul className="slist sold">
-            {items.map((i) => (
-              <li key={i.name}><div><strong>{i.qty} ×</strong> {i.name}</div><div className="a">{rm(i.amount)}</div></li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="card">
-        <h2>Sales</h2>
-        {rows.length === 0 ? <p>{loading ? "Loading..." : day ? (day === today ? "No sales yet today." : "No sales on this day.") : "No sales at this event yet."}</p> : (
-          <ul className="slist">
-            {rows.map((r) => (
-              <li key={r.id}>
-                <div><strong>{r.no}</strong>{pendingIds.has(r.id) && <span className="tag q" style={{ marginLeft: 8 }}>waiting to sync</span>}</div>
-                <div className="a">{rm(r.total)}</div>
-                <div className="m">{r.items} {r.items === 1 ? "item" : "items"} · {r.method ? MNAME[r.method] ?? r.method : "?"}{r.event ? ` · ${r.event}` : ""}</div>
-                <div className="m" style={{ justifySelf: "end" }}>{day ? "" : dateMY(r.at) + ", "}{timeMY(r.at)}</div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
     </div>
   );
 }
@@ -1182,6 +1117,7 @@ function EventSheet({ session, rows, takings, waiting, online, onSignOut, onInst
           <button type="button" className="charge" onClick={onSwitch}>Open the till for an event</button>
         </>
       )}
+      <a className="sm wide ev-dl" href="/admin/pos" target="_blank" rel="noreferrer">Delivery orders (admin login)</a>
       {onInstall && <button type="button" className="sm wide" onClick={onInstall}><Download aria-hidden /> Install app on this device</button>}
       <button type="button" className="sm wide ev-out" onClick={onSignOut}>Sign out of the till</button>
     </div>
