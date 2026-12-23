@@ -468,11 +468,12 @@ button.tile:active { transform: scale(.97); }
 /* ---------- till-only price list (no photo): the name and its prices use the full card ---------- */
 .pos-root .fcard.nophoto { grid-template-columns: minmax(0, 1fr); }
 .pos-root .fchips.deal { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
-.pos-root .fchips.deal .fchip b { font-size: 19px; line-height: 1.1; }
+.pos-root .fchips.deal .fchip { padding-left: 6px; padding-right: 6px; }
+.pos-root .fchips.deal .fchip b { font-size: 17px; line-height: 1.1; }
 @media (max-width: 719px) {
   .pos-root .fcard.nophoto { grid-template-columns: minmax(0, 1fr); }
   .pos-root .fchips.deal { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .pos-root .fchips.deal .fchip b { font-size: 17px; }
+  .pos-root .fchips.deal .fchip b { font-size: 16px; }
 }
 
 /* ---------- install as an app ---------- */
@@ -493,3 +494,18 @@ button.tile:active { transform: scale(.97); }
 }
 
 .pos-root .ph-note { margin: 0; font-size: 14px; color: var(--muted, #475569); text-align: center; }
+
+/* Totals: day picker */
+.pos-root .days { display: flex; gap: 12px; align-items: stretch; min-width: 0; }
+.pos-root .daychips { display: flex; gap: 8px; overflow-x: auto; flex: 1; min-width: 0; padding: 2px 2px 6px; -webkit-overflow-scrolling: touch; }
+.pos-root .daychip { flex: none; min-height: 56px; padding: 6px 14px; border: 2px solid var(--line); border-radius: 16px; background: var(--card); color: var(--ink); display: grid; align-content: center; gap: 1px; text-align: left; }
+.pos-root .daychip b { font-size: 15px; white-space: nowrap; }
+.pos-root .daychip small { font-size: 13px; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pos-root .daychip[aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); }
+.pos-root .daypick { flex: none; display: grid; align-content: center; gap: 2px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.pos-root .daypick input { min-height: 44px; border: 2px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); padding: 0 10px; font: inherit; font-size: 16px; }
+.pos-root .daynote { margin: 0; color: var(--muted); font-weight: 600; }
+@media (max-width: 700px) {
+  .pos-root .days { flex-direction: column; }
+  .pos-root .daypick { grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px; }
+}
