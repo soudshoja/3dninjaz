@@ -48,7 +48,7 @@ const COUNTER_PRICE_LIST: CounterProduct[] = [
       { key: "christmas-house", label: "Christmas House", price: 50, lineName: "Christmas Clicker House" },
       { key: "harry-potter", label: "Harry Potter", price: 50, lineName: "Harry Potter Clicker" },
       { key: "dunkin-donut", label: "Dunkin Donut", price: 35, lineName: "Dunkin Donut Clicker" },
-      { key: "match-girlie", label: "Match Girlie", price: 6, lineName: "Match Girlie Clicker" },
+      { key: "matcha-girlie", label: "Matcha Girlie", price: 6, lineName: "Matcha Girlie Clicker" },
       { key: "macaroon", label: "Macaroon", price: 6, lineName: "Macaroon Clicker" },
     ],
   },
