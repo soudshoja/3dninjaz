@@ -1,7 +1,7 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { account, categories, orders, orderItems, products, productVariants, user } from "@/lib/db/schema";
+import { account, categories, orders, orderItems, posEvents, products, productVariants, user } from "@/lib/db/schema";
 import { ensureTiers } from "@/lib/config-fields";
 import { createPosOrder, type PosLine } from "@/actions/admin-pos";
 import { sendInvoiceViaWhatsApp } from "@/actions/admin-orders";
@@ -33,6 +33,29 @@ const COUNTER_PRICE_LIST: CounterProduct[] = [
     // Clicker Price List sign: 3 slot RM11, then RM2 per extra slot, up to 8.
     id: "till:clicker", name: "Clicker", image: null, mode: "deal", price: null, category: "Clicker",
     options: [3, 4, 5, 6, 7, 8].map((n) => ({ key: String(n), label: `${n} slot`, price: 5 + 2 * n, lineName: `Clicker ${n} slot` })),
+  },
+  {
+    // Added to a clicker, one tap per keycap.
+    id: "till:keycaps", name: "Extra Keycaps", image: null, mode: "deal", price: null, category: "Clicker",
+    options: [
+      { key: "themed", label: "Themed", price: 1, lineName: "Themed Keycap" },
+      { key: "food", label: "Food", price: 0.5, lineName: "Extra Food Keycap" },
+    ],
+  },
+  {
+    id: "till:special-clickers", name: "Special Clickers", image: null, mode: "deal", price: null, category: "Clicker",
+    options: [
+      { key: "christmas-house", label: "Christmas House", price: 50, lineName: "Christmas Clicker House" },
+      { key: "harry-potter", label: "Harry Potter", price: 50, lineName: "Harry Potter Clicker" },
+      { key: "dunkin-donut", label: "Dunkin Donut", price: 35, lineName: "Dunkin Donut Clicker" },
+      { key: "match-girlie", label: "Match Girlie", price: 6, lineName: "Match Girlie Clicker" },
+      { key: "macaroon", label: "Macaroon", price: 6, lineName: "Macaroon Clicker" },
+    ],
+  },
+  {
+    // Charm Keychain sign: rope, ring, 3 charms and a name of up to 7 letters.
+    id: "till:charm-keychain", name: "Charm Keychain", image: null, mode: "deal", price: null, category: "Keychain",
+    options: [{ key: "1", label: "3 charms + name", price: 20, lineName: "Charm Keychain (3 charms + name)" }],
   },
   {
     id: "till:bento", name: "Bento", image: "/pos-icons/bento.webp", mode: "deal", price: null, category: "Bento",
@@ -318,4 +341,83 @@ export async function getCounterToday(eventId?: string | null): Promise<CounterT
     .groupBy(orderItems.orderId);
   const n = new Map(items.map((i) => [i.orderId, Number(i.n)]));
   return rows.map((r) => ({ id: r.id, no: formatOrderNumber(r.id), total: Number(r.total), method: r.method, items: n.get(r.id) ?? 0, at: r.at.toISOString() }));
+}
+
+/** How far back the till can look. Older days are in Accounting. */
+const REPORT_DAYS = 90;
+const DAY_MS = 24 * 3600 * 1000;
+const MYT_MS = 8 * 3600 * 1000;
+
+export type CounterDay = { day: string; total: number; sales: number };
+export type CounterDayReport = {
+  day: string;
+  /** Recent days that had sales, newest first. */
+  days: CounterDay[];
+  sales: Array<CounterTodaySale & { event: string | null }>;
+  items: Array<{ name: string; qty: number; amount: number }>;
+};
+
+/**
+ * One Malaysian calendar day of counter sales: the shop counter and every event
+ * together. Cancelled sales are left out. Null when the day is not valid or is
+ * outside the window the till may see.
+ */
+export async function getCounterDayReport(day: string): Promise<CounterDayReport | null> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const start = Date.parse(`${day}T00:00:00Z`) - MYT_MS;
+  if (!Number.isFinite(start)) return null;
+  const { year, month, day: d } = storeDateParts(new Date());
+  const today = Date.UTC(year, month - 1, d) - MYT_MS;
+  const oldest = today - (REPORT_DAYS - 1) * DAY_MS;
+  if (start < oldest || start > today) return null;
+
+  const ownerId = await counterUserId();
+  if (!ownerId) return { day, days: [], sales: [], items: [] };
+  const mine = and(eq(orders.userId, ownerId), ne(orders.status, "cancelled"));
+  // Times are stored in UTC; the shop's day is UTC+8 (no daylight saving).
+  const dayExpr = sql<string>`DATE_FORMAT(DATE_ADD(${orders.createdAt}, INTERVAL 8 HOUR), '%Y-%m-%d')`;
+  const [dayRows, rows] = await Promise.all([
+    db
+      .select({ day: dayExpr, total: sql<string>`SUM(${orders.totalAmount})`, n: sql<number>`COUNT(*)` })
+      .from(orders)
+      .where(and(mine, gte(orders.createdAt, new Date(oldest))))
+      .groupBy(dayExpr)
+      .orderBy(desc(dayExpr)),
+    db
+      .select({ id: orders.id, total: orders.totalAmount, method: orders.paymentMethod, at: orders.createdAt, eventId: orders.posEventId })
+      .from(orders)
+      .where(and(mine, gte(orders.createdAt, new Date(start)), lt(orders.createdAt, new Date(start + DAY_MS))))
+      .orderBy(desc(orders.createdAt)),
+  ]);
+  const days = dayRows.map((r) => ({ day: String(r.day), total: Number(r.total), sales: Number(r.n) }));
+  if (!rows.length) return { day, days, sales: [], items: [] };
+
+  const eventIds = [...new Set(rows.flatMap((r) => (r.eventId ? [r.eventId] : [])))];
+  const [lines, events] = await Promise.all([
+    db
+      .select({ orderId: orderItems.orderId, name: orderItems.productName, label: orderItems.variantLabel, qty: orderItems.quantity, unit: orderItems.unitPrice })
+      .from(orderItems)
+      .where(inArray(orderItems.orderId, rows.map((r) => r.id))),
+    eventIds.length ? db.select({ id: posEvents.id, name: posEvents.name }).from(posEvents).where(inArray(posEvents.id, eventIds)) : Promise.resolve([]),
+  ]);
+  const eventName = new Map(events.map((e) => [e.id, e.name]));
+  const count = new Map<string, number>();
+  const items = new Map<string, { name: string; qty: number; amount: number }>();
+  for (const l of lines) {
+    count.set(l.orderId, (count.get(l.orderId) ?? 0) + l.qty);
+    const name = l.label ? `${l.name} (${l.label})` : l.name;
+    const it = items.get(name) ?? { name, qty: 0, amount: 0 };
+    it.qty += l.qty;
+    it.amount += l.qty * Number(l.unit);
+    items.set(name, it);
+  }
+  return {
+    day,
+    days,
+    sales: rows.map((r) => ({
+      id: r.id, no: formatOrderNumber(r.id), total: Number(r.total), method: r.method, items: count.get(r.id) ?? 0,
+      at: r.at.toISOString(), event: r.eventId ? eventName.get(r.eventId) ?? null : null,
+    })),
+    items: [...items.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
+  };
 }
