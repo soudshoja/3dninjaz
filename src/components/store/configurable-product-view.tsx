@@ -51,7 +51,7 @@ import type { PosAddToOrderLine } from "@/components/store/product-detail";
 // Types
 // ============================================================================
 
-type Props = {
+export type ConfigurableProductViewProps = {
   product: {
     id: string;
     name: string;
@@ -96,7 +96,7 @@ const ICON_LABEL_BY_ID: Record<string, string> = Object.fromEntries(
   Object.entries(KEYCAP_ICON_BY_ID).map(([id, i]) => [id, i.label]),
 );
 
-function buildSummary(
+export function buildSummary(
   fields: PublicConfigField[],
   values: Record<string, string>,
   price: number,
@@ -252,7 +252,7 @@ export function ConfigurableProductView({
   ratingCount = 0,
   hideBasePrice = false,
   onAddToOrder,
-}: Props) {
+}: ConfigurableProductViewProps) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState(false);
   // Mobile sticky preview strip is dismissed after Add-to-Bag; re-enabled the
