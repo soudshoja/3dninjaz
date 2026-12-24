@@ -3,26 +3,26 @@
 import { Briefcase, Cookie, Plus, TreePine, type LucideIcon } from "lucide-react";
 import type { CounterOption, CounterProduct } from "@/lib/pos-counter-types";
 import { rm } from "./shared";
+import { TILES } from "./tile-photos";
 
 /**
  * Pictures for the wall buttons, by "product id|option key". An item with no photo
- * yet shows an icon: add the photo to public/pos-icons/tiles and list it here.
+ * yet shows an icon: add the photo to public/pos-icons/tiles, run
+ * scripts/pos-tiles.cjs and list it here. The pictures are part of the app, not
+ * separate downloads, so a weak signal cannot leave some of them broken.
  */
-const T = "/pos-icons/tiles/";
 const PHOTO: Record<string, string> = {
-  "till:keycaps|themed": T + "keycap-themed.webp",
-  "till:keycaps|food": T + "keycap-food.webp",
-  "till:charm-keychain|1": T + "charm-keychain.webp",
-  "till:special-clickers|harry-potter": T + "harry-potter.webp",
-  "till:special-clickers|dunkin-donut": T + "dunkin-donut.webp",
-  "till:special-clickers|matcha-girlie": T + "matcha-girlie.webp",
-  "till:bento|1": T + "bento-single.webp",
-  "till:bento|2": T + "bento-double.webp",
-  "till:bento|4": T + "bento-four.webp",
+  "till:keycaps|themed": TILES["keycap-themed"],
+  "till:keycaps|food": TILES["keycap-food"],
+  "till:charm-keychain|1": TILES["charm-keychain"],
+  "till:special-clickers|harry-potter": TILES["harry-potter"],
+  "till:special-clickers|dunkin-donut": TILES["dunkin-donut"],
+  "till:special-clickers|matcha-girlie": TILES["matcha-girlie"],
+  "till:bento|1": TILES["bento-single"],
+  "till:bento|2": TILES["bento-double"],
+  "till:bento|4": TILES["bento-four"],
 };
-const LUNCHBOX = T + "bento-lunchbox.webp";
-/** Handed to the service worker so the wall has its pictures with no signal. */
-export const WALL_PHOTOS = [...Object.values(PHOTO), LUNCHBOX];
+const LUNCHBOX = TILES["bento-lunchbox"];
 
 const ICON: Record<string, { Icon: LucideIcon; tone: string; n?: number }> = {
   "till:special-clickers|christmas-house": { Icon: TreePine, tone: "green" },

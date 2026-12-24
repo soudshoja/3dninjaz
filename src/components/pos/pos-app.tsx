@@ -7,7 +7,7 @@ import {
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
 import type { CounterProduct } from "@/lib/pos-counter-types";
-import { ProductWall, WALL_PHOTOS } from "./product-wall";
+import { ProductWall } from "./product-wall";
 import { ReportView } from "./report-view";
 import { PaidPane, SalePane } from "./sale-pane";
 import { dateMY, dayKeyMY, lineTotal, MNAME, orderNo, phoneMsisdn, rm, rmBig, timeMY, weekdayMY, type CartLine } from "./shared";
@@ -181,7 +181,7 @@ export function PosApp() {
       setLoadErr(null);
       setAuth("ready");
       void setMeta("catalog", j.products);
-      void saveForOffline([...j.products.map((x) => x.image), ...WALL_PHOTOS]);
+      void saveForOffline(j.products.map((x) => x.image));
     } catch {
       const cached = await getMeta<CounterProduct[]>("catalog");
       if (cached && cached.length) { setProducts(cached); setAuth("ready"); }
