@@ -45,6 +45,8 @@ async function deviceToken(): Promise<string | null> {
   } catch { /* no URL access */ }
   return (await getMeta<string>("deviceToken")) ?? null;
 }
+/** fetch that gives up: on a weak signal a request can hang for ever, and the till must carry on without it. */
+const call = (url: string, init: RequestInit = {}, ms = 8000) => fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
 /** Register this device with the store. False when there is no link, it is wrong, or there is no signal. */
 async function registerDevice(): Promise<boolean> {
   let key: string | null = null;
@@ -52,7 +54,7 @@ async function registerDevice(): Promise<boolean> {
   const token = key ? null : await deviceToken();
   if (!key && !token) return false;
   try {
-    const r = await fetch("/api/pos/device", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(key ? { key } : { token }) });
+    const r = await call("/api/pos/device", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(key ? { key } : { token }) });
     if (!r.ok) return false;
     const j = (await r.json().catch(() => null)) as { token?: string } | null;
     if (j?.token) { await setMeta("deviceToken", j.token); swapAddress(j.token); }
@@ -170,9 +172,9 @@ export function PosApp() {
   /* ---------- catalog + auth ---------- */
   const loadCatalog = useCallback(async () => {
     try {
-      let res = await fetch("/api/pos/catalog", { cache: "no-store", credentials: "same-origin" });
+      let res = await call("/api/pos/catalog", { cache: "no-store", credentials: "same-origin" });
       // Not signed in: a device opened from the owner's till link registers itself, no login needed.
-      if (res.status === 401 && (await registerDevice())) res = await fetch("/api/pos/catalog", { cache: "no-store", credentials: "same-origin" });
+      if (res.status === 401 && (await registerDevice())) res = await call("/api/pos/catalog", { cache: "no-store", credentials: "same-origin" });
       if (res.status === 401) { setAuth("login"); return; }
       triedDevice.current = false;
       const j = (await res.json()) as { ok: boolean; products?: CounterProduct[]; error?: string };
@@ -193,9 +195,18 @@ export function PosApp() {
     setOnline(navigator.onLine);
     void refreshSales();
     void loadCatalog();
+    // Slow signal: open with the saved product list instead of waiting for the store.
+    const slow = window.setTimeout(() => {
+      void getMeta<CounterProduct[]>("catalog").then((c) => {
+        if (!c?.length) return;
+        setProducts((cur) => (cur.length ? cur : c));
+        setAuth((cur) => (cur === "checking" ? "ready" : cur));
+      });
+    }, 2500);
     void getMeta<string>("tngQr").then((q) => { if (q) setTngQr(q); });
     void getMeta<TillSession>("session").then((v) => setSession(v ?? null));
     void getMeta<EventRow[]>("events").then((v) => { if (v) setEvents((cur) => (cur.length ? cur : v)); });
+    return () => window.clearTimeout(slow);
   }, [loadCatalog, refreshSales]);
 
   // Signed out in the middle of the day (a sync got a 401): a linked device signs itself back in once.
@@ -208,7 +219,7 @@ export function PosApp() {
   /* ---------- events ---------- */
   const loadEvents = useCallback(async () => {
     try {
-      const r = await fetch("/api/pos/events", { cache: "no-store", credentials: "same-origin" });
+      const r = await call("/api/pos/events", { cache: "no-store", credentials: "same-origin" });
       if (!r.ok) return;
       const j = (await r.json()) as { ok: boolean; events?: EventRow[] };
       if (!j.ok || !j.events) return;
@@ -241,7 +252,7 @@ export function PosApp() {
       for (const op of ops) {
         let res: Response;
         try {
-          res = await fetch("/api/pos/events", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(op) });
+          res = await call("/api/pos/events", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(op) }, 20000);
         } catch { break; } // no signal
         if (res.status === 401) { setAuth("login"); break; }
         // Saved (200) or refused for good (422). Anything else is kept and tried again.
@@ -263,7 +274,7 @@ export function PosApp() {
         if (cur.status === "queued") {
           let res: Response;
           try {
-            res = await fetch("/api/pos/sale", {
+            res = await call("/api/pos/sale", {
               method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
               body: JSON.stringify({
                 id: cur.id, method: cur.method, at: cur.at,
@@ -272,19 +283,22 @@ export function PosApp() {
                   : l.kind === "variant" ? { kind: "variant", productId: l.productId, variantId: l.variantId, qty: l.qty }
                   : { kind: "custom", name: l.name, price: l.price, qty: l.qty })),
               }),
-            });
+            }, 30000);
           } catch { break; } // no signal: keep everything queued
           if (res.status === 401) { setAuth("login"); break; }
           if (res.status >= 500) break; // server trouble: retry later
-          const j = (await res.json().catch(() => ({ ok: false, error: "Bad reply" }))) as { ok: boolean; orderNumber?: string; error?: string };
+          // The signal dropped before the answer was read: the sale stays queued and is sent
+          // again. Its id makes a repeat harmless.
+          const j = (await res.json().catch(() => null)) as { ok: boolean; orderNumber?: string; error?: string } | null;
+          if (!j) break;
           await patch(j.ok ? { status: "synced", orderNumber: j.orderNumber, error: undefined } : { status: "failed", error: j.error ?? "Rejected" });
         }
         if (cur.status === "synced" && cur.contact === "queued" && cur.phone && cur.receipt !== "queued") {
           try {
-            const r = await fetch("/api/pos/receipt", {
+            const r = await call("/api/pos/receipt", {
               method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
               body: JSON.stringify({ orderId: cur.id, phone: cur.phone, send: false }),
-            });
+            }, 30000);
             if (r.status === 401) { setAuth("login"); break; }
             // Kept (200) or refused for good (422): either way stop retrying.
             if (r.status === 200 || r.status === 422) await patch({ contact: "saved" });
@@ -292,10 +306,10 @@ export function PosApp() {
         }
         if (cur.status === "synced" && cur.receipt === "queued" && cur.phone) {
           try {
-            const r = await fetch("/api/pos/receipt", {
+            const r = await call("/api/pos/receipt", {
               method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
               body: JSON.stringify({ orderId: cur.id, phone: cur.phone }),
-            });
+            }, 90000); // long on purpose: giving up early could send the receipt twice
             if (r.status === 401) { setAuth("login"); break; }
             if (r.status >= 500) continue;
             const j = (await r.json().catch(() => ({ ok: false, error: "Bad reply" }))) as { ok: boolean; error?: string };
@@ -330,7 +344,7 @@ export function PosApp() {
   todayFor.current = eventId;
   const loadToday = useCallback(async () => {
     try {
-      const r = await fetch("/api/pos/today" + (eventId ? `?event=${eventId}` : ""), { cache: "no-store", credentials: "same-origin" });
+      const r = await call("/api/pos/today" + (eventId ? `?event=${eventId}` : ""), { cache: "no-store", credentials: "same-origin" });
       if (r.status === 401) { setAuth("login"); return; }
       const j = (await r.json()) as { ok: boolean; sales?: TodayRow[] };
       // The till may have switched event while this was on its way: drop the old answer.
