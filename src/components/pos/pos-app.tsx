@@ -1056,11 +1056,11 @@ function OpenTill({ events, online, waiting, canInstall, isIos, promptInstall, o
       </header>
       <div className="ot-body">
         <form className="ot-card" onSubmit={(e) => { e.preventDefault(); onStart(name, place); }}>
-          <h1>Open the till for an event</h1>
+          <h1>Open a new bazaar</h1>
           <p>Every sale is counted under this name. You can add the stall fee and other costs in Accounting later to see the profit.</p>
-          <div className="field"><label htmlFor="evn">Event name</label><input id="evn" type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" autoCapitalize="words" enterKeyHint="next" placeholder="e.g. Sunway Pyramid bazaar" /></div>
+          <div className="field"><label htmlFor="evn">Bazaar or event name</label><input id="evn" type="text" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} autoComplete="off" autoCapitalize="words" enterKeyHint="next" placeholder="e.g. Sunway Pyramid bazaar" /></div>
           <div className="field"><label htmlFor="evp">Place (optional)</label><input id="evp" type="text" value={place} onChange={(e) => setPlace(e.target.value)} maxLength={120} autoComplete="off" autoCapitalize="words" enterKeyHint="go" /></div>
-          <button type="submit" className="charge" disabled={!name.trim()}>Start event</button>
+          <button type="submit" className="charge" disabled={!name.trim()}>Start selling</button>
         </form>
         <div className="ot-side">
           {open.length > 0 && (
@@ -1106,15 +1106,16 @@ function EventSheet({ session, rows, takings, waiting, online, onSignOut, onInst
             <div className="kpi"><small>Cash in the drawer</small><strong>{rm(cash)}</strong></div>
           </div>
           {!online || waiting ? <p className="ev-note">{waiting ? `${waiting} ${waiting === 1 ? "sale is" : "sales are"} saved on this device and will reach the store when there is signal.` : "Offline. This shows the sales made on this device."}</p> : null}
-          <button type="button" className="sm wide" onClick={onTotals}>See every sale</button>
+          <button type="button" className="charge" onClick={onSwitch}>Open a new bazaar</button>
           <button type="button" className="sm wide" onClick={onSwitch}>Switch to another event or the shop counter</button>
+          <button type="button" className="sm wide" onClick={onTotals}>See every sale</button>
           <button type="button" className={`sm wide end${armed ? " arm" : ""}`} onClick={() => { if (armed) onEnd(); else { setArmed(true); window.setTimeout(() => setArmed(false), 4000); } }}>{armed ? "Tap again to end the event" : "End this event"}</button>
           <p className="ev-note">Ending keeps every sale. Add the event costs under Accounting, Events.</p>
         </>
       ) : (
         <>
           <p className="ev-sub">Sales are recorded as ordinary counter sales, not under an event.</p>
-          <button type="button" className="charge" onClick={onSwitch}>Open the till for an event</button>
+          <button type="button" className="charge" onClick={onSwitch}>Open a new bazaar</button>
         </>
       )}
       <a className="sm wide ev-dl" href="/admin/pos" target="_blank" rel="noreferrer">Delivery orders (admin login)</a>
