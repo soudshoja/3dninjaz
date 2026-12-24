@@ -85,7 +85,7 @@ async function counterUserId(): Promise<string | null> {
   return login ? null : u.id;
 }
 
-import type { CounterOption, CounterProduct, CounterReport } from "@/lib/pos-counter-types";
+import type { CounterOption, CounterProduct, CounterReport, SaleDiscount } from "@/lib/pos-counter-types";
 export type { CounterOption, CounterProduct, CounterReport };
 
 /**
@@ -109,6 +109,8 @@ export type CounterSaleInput = {
     | { kind: "variant"; productId: string; variantId: string; qty: number }
     | { kind: "custom"; name: string; price: number; qty: number }
   >;
+  /** Taken off the whole sale. The store works out the amount itself. */
+  discount?: SaleDiscount | null;
 };
 export type CounterSaleResult =
   | { ok: true; orderId: string; orderNumber: string; total: number }
@@ -131,6 +133,16 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
     } else return { ok: false, error: "Invalid line." };
   }
 
+  let counterDiscount: SaleDiscount | null = null;
+  if (input.discount) {
+    const value = Number(input.discount.value);
+    const kind = input.discount.kind;
+    if ((kind !== "rm" && kind !== "pct") || !Number.isFinite(value) || value < 0 || value > (kind === "pct" ? 100 : 100000)) {
+      return { ok: false, error: "Invalid discount." };
+    }
+    counterDiscount = { kind, value };
+  }
+
   // The client id doubles as the order id. A retry of OUR sale is fine; an id that
   // belongs to any other order must never be touched.
   const [existing] = await db
@@ -146,6 +158,7 @@ export async function createCounterSale(input: CounterSaleInput): Promise<Counte
     handDelivery: true,
     paymentMethod: input.method,
     lines,
+    counterDiscount,
     customer: { name: COUNTER_NAME, phone: "", addressLine1: "Counter sale", city: "-", state: "-", postcode: "-" },
   });
   if (!res.ok) return res;
@@ -263,14 +276,14 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
     const start = Date.parse(`${day}T00:00:00Z`) - MYT_MS;
     if (!Number.isFinite(start) || start < oldest || start > today) return null;
   }
-  const out: CounterReport = { event, day, all: { total: 0, sales: 0 }, shop: { total: 0, sales: 0 }, events: [], days: [], total: 0, count: 0, pay: {}, items: [], sales: [] };
+  const out: CounterReport = { event, day, all: { total: 0, sales: 0 }, shop: { total: 0, sales: 0 }, events: [], days: [], total: 0, count: 0, pay: {}, items: [], discount: 0, sales: [] };
   const ownerId = await counterUserId();
   if (!ownerId) return out;
 
   const mine = and(eq(orders.userId, ownerId), ne(orders.status, "cancelled"), gte(orders.createdAt, new Date(oldest)));
   const [rows, evs] = await Promise.all([
     db
-      .select({ id: orders.id, total: orders.totalAmount, method: orders.paymentMethod, at: orders.createdAt, eventId: orders.posEventId })
+      .select({ id: orders.id, total: orders.totalAmount, discount: orders.discountAmount, method: orders.paymentMethod, at: orders.createdAt, eventId: orders.posEventId })
       .from(orders)
       .where(mine)
       .orderBy(desc(orders.createdAt)),
@@ -301,7 +314,7 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
     }
     if (dayHit && eventHit) {
       picked.push(r);
-      out.total += v; out.count += 1;
+      out.total += v; out.count += 1; out.discount += Number(r.discount) || 0;
       const m = r.method ?? "other";
       out.pay[m] = (out.pay[m] ?? 0) + v;
     }
