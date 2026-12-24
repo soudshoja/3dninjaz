@@ -23,10 +23,10 @@ const PHOTO: Record<string, string> = {
   "till:bento|1": TILES["bento-single"],
   "till:bento|2": TILES["bento-double"],
   "till:bento|4": TILES["bento-four"],
+  "till:bento-lunchbox|2": TILES["bento-lunchbox"],
   "till:retro-lunchbox|1": TILES["retro-one"],
   "till:retro-lunchbox|2": TILES["retro-two"],
 };
-const LUNCHBOX = TILES["bento-lunchbox"];
 
 const GROUPS = ["Clicker", "Keycaps and keychain", "Special clickers", "Bento and lunchbox", "Other"] as const;
 function groupOf(p: CounterProduct): (typeof GROUPS)[number] {
@@ -41,6 +41,7 @@ const rank = (p: CounterProduct) => (ORDER.includes(p.id) ? ORDER.indexOf(p.id) 
 
 function nameOf(p: CounterProduct, o: CounterOption): string {
   if (p.id === "till:charm-keychain") return "Charm Keychain";
+  if (p.id === "till:bento-lunchbox") return `${o.label} Bento Lunchbox`;
   if (p.id === "till:retro-lunchbox") return `Retro ${o.label}`;
   if (p.mode === "single") return p.name.replace(/\s+clicker$/i, "");
   return p.mode === "deal" ? o.label : `${p.name} ${o.label}`;
@@ -51,7 +52,7 @@ function Picture({ p, o }: { p: CounterProduct; o: CounterOption }) {
   if (p.id === "till:clicker") {
     return <span className="pw-pic keys" aria-hidden>{Array.from({ length: Number(o.key) || 0 }, (_, i) => <i key={i} data-c={i}>{"ABCDEFGH"[i]}</i>)}</span>;
   }
-  const photo = PHOTO[id] ?? (p.mode === "single" && /lunch\s*box/i.test(p.name) ? LUNCHBOX : p.image);
+  const photo = PHOTO[id] ?? p.image;
   if (photo) return <span className="pw-pic"><img src={photo} alt="" width={160} height={91} /></span>;
   return <span className="pw-pic ic plain" aria-hidden><Plus /></span>;
 }
