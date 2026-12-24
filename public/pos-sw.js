@@ -3,8 +3,34 @@
 const SHELL = "pos-shell-v1";
 const ASSETS = "pos-assets-v1";
 
+/* How long an open waits for the store before the saved copy is shown. */
+const PATIENCE = 3500;
+/* A request that hangs is given up, so it cannot block the next open. */
+const GIVE_UP = 20000;
+
+/* Fetch the page AND every build file it needs, and only then save it as the copy
+   to open. During a deploy, or on a weak signal, a page can arrive without its
+   files, which is a blank screen: such a page is never saved and never shown. */
+async function refreshShell() {
+  const res = await fetch("/pos", { cache: "no-cache", credentials: "same-origin", signal: AbortSignal.timeout(GIVE_UP) });
+  if (!res.ok || res.redirected) throw new Error("page " + res.status);
+  const html = await res.clone().text();
+  const files = [...new Set(html.match(/\/_next\/static\/[^"'\\\s<>)]+?\.(?:js|css)/g) || [])];
+  if (!files.length) throw new Error("page has no files");
+  const assets = await caches.open(ASSETS);
+  await Promise.all(files.map(async (f) => {
+    if (await assets.match(f)) return;
+    const r = await fetch(f, { credentials: "same-origin", signal: AbortSignal.timeout(GIVE_UP) });
+    if (!r.ok) throw new Error(f + " " + r.status);
+    await assets.put(f, r);
+  }));
+  await (await caches.open(SHELL)).put("/pos", res);
+}
+
+const savedShell = () => caches.open(SHELL).then((c) => c.match("/pos"));
+
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(["/pos"])).catch(() => {}).then(() => self.skipWaiting()));
+  e.waitUntil(refreshShell().catch(() => {}).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", (e) => {
   e.waitUntil(
@@ -19,15 +45,14 @@ self.addEventListener("fetch", (e) => {
   if (url.origin !== location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
 
-  // The page itself: network first, cached copy when offline.
-  if (req.mode === "navigate" && (url.pathname === "/pos" || url.pathname.startsWith("/pos/"))) {
+  // The page itself: the newest complete copy, or the saved one if that takes too long.
+  if (req.mode === "navigate" && (url.pathname === "/pos" || url.pathname === "/pos/")) {
+    const fresh = refreshShell().catch(() => {});
+    e.waitUntil(fresh);
     e.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res.ok) { const copy = res.clone(); caches.open(SHELL).then((c) => c.put("/pos", copy)); }
-          return res;
-        })
-        .catch(() => caches.match("/pos").then((r) => r || Response.error())),
+      Promise.race([fresh, new Promise((r) => setTimeout(r, PATIENCE))])
+        .then(savedShell)
+        .then((hit) => hit || fetch(req)),
     );
     return;
   }
@@ -71,6 +96,6 @@ self.addEventListener("message", (e) => {
   e.waitUntil(
     caches.open(ASSETS).then((c) => Promise.all(urls.map((u) =>
       c.match(u).then((hit) => hit || fetch(u, { credentials: "same-origin" }).then((res) => { if (res.ok) return c.put(u, res); }).catch(() => {})),
-    ))).then(() => caches.open(SHELL)).then((c) => c.match("/pos").then((hit) => hit || fetch("/pos").then((res) => { if (res.ok) return c.put("/pos", res); }).catch(() => {}))),
+    ))).then(savedShell).then((hit) => hit || refreshShell().catch(() => {})),
   );
 });
