@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Check, History, Pause, Plus, QrCode, Send } from "lucide-react";
+import { Check, History, Pause, Percent, Plus, QrCode, Send, X } from "lucide-react";
 import type { StoredSale } from "./queue";
 import { lineTotal, MNAME, orderNo, phoneMsisdn, phoneText, rm, type CartLine } from "./shared";
 
@@ -23,9 +23,29 @@ function PhoneField({ id, value, onChange }: { id: string; value: string; onChan
   );
 }
 
+/** The discount as it is being typed. */
+export type DiscountDraft = { kind: "rm" | "pct"; text: string };
+
+/** One button until it is needed, then RM or % with the amount it takes off. */
+export function DiscountField({ subtotal, off, disc, setDisc }: { subtotal: number; off: number; disc: DiscountDraft | null; setDisc: (d: DiscountDraft | null) => void }) {
+  if (!disc) return <button type="button" className="sp-dadd" onClick={() => setDisc({ kind: "rm", text: "" })}><Percent aria-hidden /> Add discount</button>;
+  return (
+    <div className="sp-disc">
+      <div className="sp-dr">
+        <div className="sp-dk" role="group" aria-label="Discount type">
+          {(["rm", "pct"] as const).map((k) => <button key={k} type="button" aria-label={k === "rm" ? "Fixed amount in RM" : "Percent"} aria-pressed={disc.kind === k} onClick={() => setDisc({ ...disc, kind: k })}>{k === "rm" ? "RM" : "%"}</button>)}
+        </div>
+        <input type="text" inputMode="decimal" autoComplete="off" autoFocus aria-label={disc.kind === "rm" ? "Discount in RM" : "Discount in percent"} placeholder={disc.kind === "rm" ? "e.g. 5" : "e.g. 10"} value={disc.text} onChange={(e) => setDisc({ ...disc, text: e.target.value.replace(/[^\d.,]/g, "").slice(0, 7) })} onBlur={() => window.scrollTo(0, 0)} enterKeyHint="done" onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
+        <button type="button" className="sp-dx" onClick={() => setDisc(null)} aria-label="Remove discount"><X aria-hidden /></button>
+      </div>
+      {off > 0 && <div className="sp-dl"><span>Before discount {rm(subtotal)}</span><b>−{rm(off)}</b></div>}
+    </div>
+  );
+}
+
 /** The sale, how it is paid and the customer's number in one place, with no pop-ups. */
-export function SalePane({ cart, total, count, held, armed, qr, onQr, onBigQr, onStep, onHold, onRecall, onClear, onPaid }: {
-  cart: CartLine[]; total: number; count: number; held: number; armed: boolean; qr: string | null; onQr: (f: File) => void; onBigQr: () => void;
+export function SalePane({ cart, subtotal, off, disc, setDisc, total, count, held, armed, qr, onQr, onBigQr, onStep, onHold, onRecall, onClear, onPaid }: {
+  cart: CartLine[]; subtotal: number; off: number; disc: DiscountDraft | null; setDisc: (d: DiscountDraft | null) => void; total: number; count: number; held: number; armed: boolean; qr: string | null; onQr: (f: File) => void; onBigQr: () => void;
   onStep: (k: string, d: number) => void; onHold: () => void; onRecall: () => void; onClear: () => void; onPaid: (method: Method, phone: string | null, change: number) => void;
 }) {
   const [method, setMethod] = useState<Method>("tng");
@@ -70,6 +90,7 @@ export function SalePane({ cart, total, count, held, armed, qr, onQr, onBigQr, o
       </ul>
       {cart.length > 0 && (
         <div className="sp-pay">
+          <DiscountField subtotal={subtotal} off={off} disc={disc} setDisc={setDisc} />
           <div className="sp-sum"><span>Total</span><strong>{rm(total)}</strong></div>
           <div className="sp-m" role="group" aria-label="How is the customer paying">
             {PAY.map((m) => <button key={m.id} type="button" aria-pressed={method === m.id} onClick={() => setMethod(m.id)}>{m.label}</button>)}
@@ -110,7 +131,7 @@ export function PaidPane({ sale, online, change, typed, setTyped, onSend, onNext
     <div className="sp-done" role="status">
       <div className="tick"><Check aria-hidden /></div>
       <h2>{rm(sale.total)} paid</h2>
-      <p>{orderNo(sale.id)} · {MNAME[sale.method]}</p>
+      <p>{orderNo(sale.id)} · {MNAME[sale.method]}{sale.discount ? ` · ${rm(sale.discount.off)} discount` : ""}</p>
       {change > 0 && <div className="sp-chg big"><span>Give change</span><strong>{rm(change)}</strong></div>}
       <p>{sale.status === "failed" ? `The store rejected this sale: ${sale.error ?? "unknown reason"}. Find it under Report.` : sale.status === "synced" ? "Saved in the store." : online ? "Saving to the store..." : "Saved on this device. It goes to the store when there is signal."}</p>
       {kept ? <p><strong>Number saved: {phoneText(kept)}</strong></p> : <PhoneField id="sp-phone2" value={typed} onChange={setTyped} />}

@@ -24,6 +24,19 @@ export type CounterProduct = {
   category: string;
 };
 
+/** A discount on a whole counter sale: a fixed RM amount or a percentage. */
+export type SaleDiscount = { kind: "rm" | "pct"; value: number };
+/**
+ * What a discount takes off, in RM, rounded to the sen and never more than the sale.
+ * The till and the store both use this, so they always agree on the total.
+ */
+export function discountAmount(subtotal: number, d: SaleDiscount | null | undefined): number {
+  if (!d || !Number.isFinite(d.value) || d.value <= 0) return 0;
+  const sub = Math.round(subtotal * 100);
+  const off = d.kind === "pct" ? Math.round((sub * Math.min(d.value, 100)) / 100) : Math.round(d.value * 100);
+  return Math.min(sub, off) / 100;
+}
+
 type Tally = { total: number; sales: number };
 /** What the till's Report screen shows for one event filter and one day filter. */
 export type CounterReport = {
@@ -41,5 +54,7 @@ export type CounterReport = {
   /** Takings by payment method. */
   pay: Record<string, number>;
   items: Array<{ name: string; qty: number; amount: number }>;
+  /** Discounts given. Items are listed before discount: items - discount = total. */
+  discount: number;
   sales: Array<{ id: string; no: string; total: number; method: string | null; items: number; at: string; event: string | null }>;
 };

@@ -6,10 +6,10 @@ import {
   Pause, Plus, QrCode, Send, Tag, Keyboard, X, History, CalendarDays, ChartNoAxesColumn, ChevronDown, ChevronRight, ShoppingBag, Store, Download, Share, SquarePlus,
 } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
-import type { CounterProduct } from "@/lib/pos-counter-types";
+import { discountAmount, type CounterProduct, type SaleDiscount } from "@/lib/pos-counter-types";
 import { ProductWall } from "./product-wall";
 import { ReportView } from "./report-view";
-import { PaidPane, SalePane } from "./sale-pane";
+import { DiscountField, PaidPane, SalePane, type DiscountDraft } from "./sale-pane";
 import { dateMY, dayKeyMY, lineTotal, MNAME, orderNo, phoneMsisdn, rm, rmBig, timeMY, weekdayMY, type CartLine } from "./shared";
 import { allSales, deleteSale, getMeta, putSale, setMeta, type EventOp, type EventRow, type SaleLine, type StoredSale, type TillSession } from "./queue";
 
@@ -91,7 +91,8 @@ export function PosApp() {
   const [cat, setCat] = useState("All");
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<CartLine[]>([]);
-  const [held, setHeld] = useState<CartLine[][]>([]);
+  const [disc, setDisc] = useState<DiscountDraft | null>(null);
+  const [held, setHeld] = useState<{ cart: CartLine[]; disc: DiscountDraft | null }[]>([]);
   const [armed, setArmed] = useState(false);
   const [flash, setFlash] = useState<string | null>(null);
   // undefined = still reading the device, null = nothing chosen yet (show the opening screen).
@@ -130,6 +131,8 @@ export function PosApp() {
     opsChain.current = run.catch(() => undefined);
     return run;
   }, []);
+  // A discount belongs to one sale: it goes when the sale is paid, held or cleared.
+  useEffect(() => { if (!cart.length) setDisc(null); }, [cart.length]);
   const salesRef = useRef<StoredSale[]>([]);
   salesRef.current = sales;
 
@@ -282,6 +285,7 @@ export function PosApp() {
                 lines: cur.lines.map((l) => (l.kind === "tier" ? { kind: "tier", productId: l.productId, count: l.count, qty: l.qty }
                   : l.kind === "variant" ? { kind: "variant", productId: l.productId, variantId: l.variantId, qty: l.qty }
                   : { kind: "custom", name: l.name, price: l.price, qty: l.qty })),
+                discount: cur.discount ? { kind: cur.discount.kind, value: cur.discount.value } : null,
               }),
             }, 30000);
           } catch { break; } // no signal: keep everything queued
@@ -411,7 +415,12 @@ export function PosApp() {
   }
 
   /* ---------- cart ---------- */
-  const total = cart.reduce((n, l) => n + lineTotal(l), 0);
+  const subtotal = cart.reduce((n, l) => n + lineTotal(l), 0);
+  const discount: SaleDiscount | null = disc ? { kind: disc.kind, value: Math.min(Number.parseFloat(disc.text.replace(",", ".")) || 0, disc.kind === "pct" ? 100 : 100000) } : null;
+  const off = discountAmount(subtotal, discount);
+  const total = Math.round((subtotal - off) * 100) / 100;
+  const holdSale = () => { setHeld((h) => [...h, { cart, disc }]); setCart([]); };
+  const recallSale = () => { const last = held[held.length - 1]; if (last) { setCart(last.cart); setDisc(last.disc); setHeld((h) => h.slice(0, -1)); } };
   const count = cart.reduce((n, l) => n + l.qty, 0);
   const dealKey = (o: { lineName?: string; label: string; price: number }) => `c|${o.lineName ?? o.label}|${o.price}`;
   const qtyFor = (pid: string, key?: string) => {
@@ -460,6 +469,7 @@ export function PosApp() {
       id: newId(), at: Date.now(), method,
       lines: cart.map(({ k: _k, ...l }) => l as SaleLine),
       total, status: "queued", receipt: "none",
+      ...(discount && off > 0 ? { discount: { ...discount, off } } : {}),
       ...(session?.mode === "event" ? { eventId: session.id, eventName: session.name, eventStartedAt: session.startedAt } : {}),
       ...(more?.phone ? { phone: more.phone, contact: "queued" as const } : {}),
     };
@@ -628,16 +638,16 @@ export function PosApp() {
               <PaidPane sale={paidSale} online={online} change={paid?.change ?? 0} typed={paidPhone} setTyped={setPaidPhone} onNext={nextSale}
                 onSend={(p) => { void sendReceipt(paidSale.id, p, "+60"); setPaidPhone(""); }} />
             ) : (
-              <SalePane key={saleNo} cart={cart} total={total} count={count} held={held.length} armed={armed} qr={tngQr} onStep={step}
+              <SalePane key={saleNo} cart={cart} subtotal={subtotal} off={off} disc={disc} setDisc={setDisc} total={total} count={count} held={held.length} armed={armed} qr={tngQr} onStep={step}
                 onQr={(f) => { void readQr(f).then((u) => { if (u) { setTngQr(u); void setMeta("tngQr", u); } }); }} onBigQr={() => setSheet({ kind: "qr" })}
-                onHold={() => { setHeld((h) => [...h, cart]); setCart([]); }}
-                onRecall={() => { const last = held[held.length - 1]; if (last) { setCart(last); setHeld((h) => h.slice(0, -1)); } }}
+                onHold={holdSale}
+                onRecall={recallSale}
                 onClear={() => { if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3000); } else { setArmed(false); setCart([]); } }}
                 onPaid={(m, phone, change) => void completeSale(m, { phone, change })} />
-            )) : <Ticket cart={cart} total={total} count={count} held={held.length} armed={armed}
+            )) : <Ticket cart={cart} subtotal={subtotal} off={off} total={total} count={count} held={held.length} armed={armed}
               onStep={step} onCharge={() => setSheet({ kind: "pay", method: "tng", cash: "" })}
-              onHold={() => { setHeld((h) => [...h, cart]); setCart([]); }}
-              onRecall={() => { const last = held[held.length - 1]; if (last) { setCart(last); setHeld((h) => h.slice(0, -1)); } }}
+              onHold={holdSale}
+              onRecall={recallSale}
               onClear={() => { if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3000); } else { setArmed(false); setCart([]); } }} />}
           </aside>
         )}
@@ -669,16 +679,16 @@ export function PosApp() {
           {sheet.kind === "ticket" && (
             <div className="sheet" role="dialog" aria-modal="true" aria-label="Current sale" style={{ padding: 0, gap: 0, overflow: "hidden" }}>
               <div className="ticket" style={{ border: 0, maxHeight: "100%", display: "flex" }}>
-                <Ticket cart={cart} total={total} count={count} held={held.length} armed={armed} onStep={step}
+                <Ticket cart={cart} subtotal={subtotal} off={off} total={total} count={count} held={held.length} armed={armed} onStep={step}
                   onCharge={() => setSheet({ kind: "pay", method: "tng", cash: "" })}
-                  onHold={() => { setHeld((h) => [...h, cart]); setCart([]); }}
-                  onRecall={() => { const last = held[held.length - 1]; if (last) { setCart(last); setHeld((h) => h.slice(0, -1)); } }}
+                  onHold={holdSale}
+                  onRecall={recallSale}
                   onClear={() => { if (!armed) { setArmed(true); window.setTimeout(() => setArmed(false), 3000); } else { setArmed(false); setCart([]); } }} />
               </div>
             </div>
           )}
           {sheet.kind === "pay" && (
-            <PaySheet total={total} method={sheet.method} cash={sheet.cash} qr={tngQr}
+            <PaySheet discount={<DiscountField subtotal={subtotal} off={off} disc={disc} setDisc={setDisc} />} total={total} method={sheet.method} cash={sheet.cash} qr={tngQr}
               onQr={(dataUrl) => { setTngQr(dataUrl); void setMeta("tngQr", dataUrl); }}
               setMethod={(m) => setSheet({ kind: "pay", method: m, cash: "" })}
               setCash={(c) => setSheet({ kind: "pay", method: "cash", cash: c })}
@@ -816,8 +826,8 @@ function Tile({ p, qty, qtyOf, flash, onAdd }: { p: CounterProduct; qty: number;
   );
 }
 
-function Ticket(props: { cart: CartLine[]; total: number; count: number; held: number; armed: boolean; onStep: (k: string, d: number) => void; onCharge: () => void; onHold: () => void; onRecall: () => void; onClear: () => void }) {
-  const { cart, total, count, held, armed } = props;
+function Ticket(props: { cart: CartLine[]; subtotal: number; off: number; total: number; count: number; held: number; armed: boolean; onStep: (k: string, d: number) => void; onCharge: () => void; onHold: () => void; onRecall: () => void; onClear: () => void }) {
+  const { cart, subtotal, off, total, count, held, armed } = props;
   return (
     <>
       <div className="tk-h">
@@ -845,7 +855,8 @@ function Ticket(props: { cart: CartLine[]; total: number; count: number; held: n
         )}
       </ul>
       <div className="tk-f">
-        <div className="sum"><span>Subtotal</span><span>{rm(total)}</span></div>
+        <div className="sum"><span>Subtotal</span><span>{rm(subtotal)}</span></div>
+        {off > 0 && <div className="sum"><span>Discount</span><span>−{rm(off)}</span></div>}
         <div className="tot"><span>Total</span><strong>{rm(total)}</strong></div>
         <button type="button" className="charge" onClick={props.onCharge} disabled={!cart.length}>Charge {rm(total)}</button>
       </div>
@@ -864,7 +875,7 @@ function Pad({ onKey, money }: { onKey: (k: string) => void; money?: boolean }) 
   );
 }
 
-function PaySheet({ total, method, cash, qr, onQr, setMethod, setCash, onClose, onPaid }: { total: number; method: Method; cash: string; qr: string | null; onQr: (dataUrl: string) => void; setMethod: (m: Method) => void; setCash: (c: string) => void; onClose: () => void; onPaid: () => void }) {
+function PaySheet({ discount, total, method, cash, qr, onQr, setMethod, setCash, onClose, onPaid }: { discount: React.ReactNode; total: number; method: Method; cash: string; qr: string | null; onQr: (dataUrl: string) => void; setMethod: (m: Method) => void; setCash: (c: string) => void; onClose: () => void; onPaid: () => void }) {
   const got = cash ? Number.parseFloat(cash) : null;
   const change = got == null || Number.isNaN(got) ? null : got - total;
   const quick = [total, Math.ceil(total / 10) * 10, Math.ceil(total / 50) * 50, Math.ceil(total / 100) * 100].filter((v, i, a) => a.indexOf(v) === i).slice(0, 4);
@@ -881,6 +892,7 @@ function PaySheet({ total, method, cash, qr, onQr, setMethod, setCash, onClose, 
       <div className="tender">
         <div className="tl">
           <div className="due"><small>Amount due</small><strong>{rm(total)}</strong></div>
+          {discount}
           <div className="methods" role="group" aria-label="How is the customer paying">
             {METHODS.map(({ id, label, sub, Icon }) => (
               <button key={id} type="button" className="method" aria-pressed={method === id} onClick={() => setMethod(id)}><Icon aria-hidden /><span>{label}<small>{sub}</small></span></button>
@@ -992,6 +1004,7 @@ function DoneSheet({ sale, phone, setPhone, onSend, onNext }: { sale: StoredSale
           <div className="sh-h"><h2 style={{ fontSize: 18 }}>Receipt</h2></div>
           <div className="rcpt">
             {sale.lines.map((l, i) => <div className="row" key={i}><span>{l.name}{l.label ? ` (${l.label})` : ""} x{l.qty}</span><span>{rm(lineTotal(l))}</span></div>)}
+            {sale.discount && <div className="row"><span>Discount{sale.discount.kind === "pct" ? ` (${sale.discount.value}%)` : ""}</span><span>−{rm(sale.discount.off)}</span></div>}
             <div className="row" style={{ fontWeight: 700 }}><span>Total</span><span>{rm(sale.total)}</span></div>
             <div><span className="pdf"><FileText aria-hidden /> PDF invoice, marked paid</span></div>
           </div>

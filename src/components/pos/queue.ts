@@ -3,7 +3,7 @@
  * synced to the server, so a dropped signal never loses a sale. Everything is
  * wrapped so a blocked/missing IndexedDB (private mode) degrades to memory.
  */
-import type { CounterProduct } from "@/lib/pos-counter-types";
+import type { CounterProduct, SaleDiscount } from "@/lib/pos-counter-types";
 
 export type SaleLine =
   | { kind: "tier"; productId: string; count: number; qty: number; name: string; label: string; unit: number }
@@ -15,7 +15,9 @@ export type StoredSale = {
   at: number;
   method: "tng" | "cash" | "bank_transfer";
   lines: SaleLine[];
+  /** After the discount. */
   total: number;
+  discount?: SaleDiscount & { off: number };
   status: "queued" | "synced" | "failed";
   orderNumber?: string;
   error?: string;
