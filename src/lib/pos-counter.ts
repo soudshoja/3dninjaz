@@ -1,13 +1,11 @@
 import "server-only";
-import { and, asc, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { account, categories, orders, orderItems, posEvents, products, productVariants, user } from "@/lib/db/schema";
-import { ensureTiers } from "@/lib/config-fields";
+import { account, orders, orderItems, posEvents, user } from "@/lib/db/schema";
 import { createPosOrder, type PosLine } from "@/actions/admin-pos";
 import { sendInvoiceViaWhatsApp } from "@/actions/admin-orders";
 import { normalizeMsisdn } from "@/lib/whatsapp/events";
 import { formatOrderNumber } from "@/lib/orders";
-import { pickImage } from "@/lib/image-manifest";
 import { PAYMENT_METHODS, type PaymentMethod } from "@/lib/accounting-types";
 import { storeDateParts } from "@/lib/format";
 import { clampClientTime, ensurePosEvent, isUuid } from "@/lib/pos-events";
@@ -16,10 +14,6 @@ import { inTillContext } from "@/lib/pos-device";
 /** Shown as the customer name on counter-sale orders; also how Today finds them. */
 export const COUNTER_NAME = "Counter sale";
 const COUNTER_EMAIL = "counter-sales@3dninjaz.local";
-/** Names the counter till offers. Widen this to add products to the till. */
-// Keyboard clickers are sold from the bazaar price list below (the sign's
-// prices differ from the store's), so the store products are not offered here.
-const COUNTER_RANGE = /lunch\s*box|bento/i;
 
 /**
  * Bazaar price-list items that are sold at the counter only and are not store
@@ -66,6 +60,11 @@ const COUNTER_PRICE_LIST: CounterProduct[] = [
     ],
   },
   {
+    // The sign only sells these in twos; there is no single price.
+    id: "till:bento-lunchbox", name: "Bento Lunchbox", image: null, mode: "deal", price: null, category: "Bento",
+    options: [{ key: "2", label: "Two", price: 50, lineName: "Bento Lunchbox x2 (buy two)" }],
+  },
+  {
     id: "till:retro-lunchbox", name: "Retro Lunchbox", image: null, mode: "deal", price: null, category: "Bento",
     options: [
       { key: "1", label: "One", price: 40, lineName: "Retro Lunchbox" },
@@ -89,118 +88,12 @@ async function counterUserId(): Promise<string | null> {
 import type { CounterOption, CounterProduct, CounterReport } from "@/lib/pos-counter-types";
 export type { CounterOption, CounterProduct, CounterReport };
 
-function firstImage(images: unknown, thumbnailIndex: number | null): string | null {
-  try {
-    const raw = typeof images === "string" ? JSON.parse(images) : images;
-    const arr = Array.isArray(raw) ? raw : [];
-    const entry = arr[typeof thumbnailIndex === "number" ? thumbnailIndex : 0] ?? arr[0];
-    if (typeof entry === "string") return entry;
-    if (entry && typeof entry === "object" && "url" in entry) return String((entry as { url: unknown }).url);
-  } catch {
-    /* no image */
-  }
-  return null;
-}
-
-/** Small webp for the till grid (smallest variant of at least ~300px wide), else the fallback. */
-async function tillThumb(url: string | null): Promise<string | null> {
-  if (!url) return null;
-  try {
-    const pic = await pickImage(url);
-    const webp = pic.sources.find((x) => x.type === "image/webp");
-    if (webp) {
-      const opts = webp.srcSet.split(",").map((p) => p.trim().split(/\s+/)).map(([u, w]) => ({ u, w: parseInt(w, 10) || 0 }));
-      opts.sort((a, b) => a.w - b.w);
-      const hit = opts.find((o) => o.w >= 300) ?? opts[opts.length - 1];
-      if (hit?.u) return hit.u;
-    }
-    return pic.fallbackSrc || null;
-  } catch {
-    return null;
-  }
-}
-
-/** Active, not sold-out products shaped for the till. Manual multi-query (MariaDB: no LATERAL). */
+/**
+ * Everything the till sells: the signs, and nothing else. Store products are left
+ * out on purpose, because the bazaar prices differ from the website's.
+ */
 export async function getCounterCatalog(): Promise<CounterProduct[]> {
-  const rows = await db
-    .select({
-      id: products.id,
-      name: products.name,
-      type: products.productType,
-      images: products.images,
-      thumbnailIndex: products.thumbnailIndex,
-      priceTiers: products.priceTiers,
-      unitField: products.unitField,
-      categoryId: products.categoryId,
-    })
-    .from(products)
-    .where(and(eq(products.isActive, true), eq(products.soldOut, false)))
-    .orderBy(asc(products.name))
-    .limit(300);
-  // The till sells these only: the Lunchbox (Bento) Clicker and the Keyboard Clickers
-  // (square and round). Name keychains (priced by letters) are not part of it.
-  const sold = rows.filter((r) => COUNTER_RANGE.test(r.name) && r.unitField !== "name");
-  rows.length = 0;
-  rows.push(...sold);
-  if (!rows.length) return [...COUNTER_PRICE_LIST];
-
-  const catRows = await db.select({ id: categories.id, name: categories.name }).from(categories);
-  const catName = new Map(catRows.map((c) => [c.id, c.name]));
-
-  const variants = await db
-    .select({
-      id: productVariants.id,
-      productId: productVariants.productId,
-      price: productVariants.price,
-      salePrice: productVariants.salePrice,
-      saleFrom: productVariants.saleFrom,
-      saleTo: productVariants.saleTo,
-      inStock: productVariants.inStock,
-      labelCache: productVariants.labelCache,
-    })
-    .from(productVariants)
-    .where(inArray(productVariants.productId, rows.map((r) => r.id)));
-  const byProduct = new Map<string, typeof variants>();
-  for (const v of variants) {
-    const list = byProduct.get(v.productId) ?? [];
-    list.push(v);
-    byProduct.set(v.productId, list);
-  }
-
-  const now = new Date();
-  const out: CounterProduct[] = [];
-  for (const r of rows) {
-    const image = await tillThumb(firstImage(r.images, r.thumbnailIndex));
-    const tiers = ensureTiers(r.priceTiers);
-    const tierKeys = Object.keys(tiers).map(Number).filter((n) => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
-    const category = (r.categoryId && catName.get(r.categoryId)) || "Other";
-    if (tierKeys.length === 1) {
-      const n = tierKeys[0];
-      out.push({ id: r.id, name: r.name, image, mode: "single", tierBased: true, price: tiers[String(n)], category, options: [{ key: String(n), label: "", price: tiers[String(n)] }] });
-      continue;
-    }
-    if (tierKeys.length > 1) {
-      const noun = r.unitField === "name" ? "letter" : "keycap";
-      out.push({
-        id: r.id, name: r.name, image, mode: "tier", price: null, category,
-        options: tierKeys.map((n) => ({ key: String(n), label: `${n} ${noun}${n === 1 ? "" : "s"}`, price: tiers[String(n)] })),
-      });
-      continue;
-    }
-    const vs = (byProduct.get(r.id) ?? []).filter((v) => v.inStock);
-    if (!vs.length) continue;
-    const priced = vs.map((v) => {
-      const onSale = v.salePrice !== null && (!v.saleFrom || v.saleFrom <= now) && (!v.saleTo || v.saleTo >= now);
-      return { key: v.id, label: v.labelCache?.trim() || "Standard", price: parseFloat(onSale ? v.salePrice! : v.price) };
-    });
-    if (priced.length === 1) {
-      out.push({ id: r.id, name: r.name, image, mode: "single", options: [{ key: priced[0].key, label: priced[0].label, price: priced[0].price }], price: priced[0].price, category });
-    } else {
-      out.push({ id: r.id, name: r.name, image, mode: "variant", options: priced, price: null, category });
-    }
-  }
-  out.push(...COUNTER_PRICE_LIST);
-  return out;
+  return COUNTER_PRICE_LIST;
 }
 
 export type CounterSaleInput = {
