@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, History, Pause, Percent, Plus, QrCode, Send, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, History, Pause, Percent, Plus, QrCode, Send, Trash2, X } from "lucide-react";
 import type { StoredSale } from "./queue";
 import { lineTotal, MNAME, orderNo, phoneMsisdn, phoneText, rm, type CartLine } from "./shared";
 
@@ -13,10 +13,10 @@ function notesFor(total: number): number[] {
   return [10, 20, 50, 100].map((n) => Math.ceil(total / n) * n).filter((v, i, a) => v > total && a.indexOf(v) === i).sort((a, b) => a - b).slice(0, 2);
 }
 
-function PhoneField({ id, value, onChange }: { id: string; value: string; onChange: (v: string) => void }) {
+function PhoneField({ id, value, onChange, label = "Customer phone (optional)" }: { id: string; label?: string; value: string; onChange: (v: string) => void }) {
   return (
     <div className="sp-ph">
-      <label htmlFor={id}>Customer phone (optional)</label>
+      <label htmlFor={id}>{label}</label>
       {/* iPadOS can leave the page scrolled after its keyboard closes. */}
       <input id={id} type="tel" inputMode="tel" autoComplete="off" placeholder="012-345 6789" value={phoneText(value)} onChange={(e) => onChange(e.target.value.replace(/\D/g, "").slice(0, 12))} onBlur={() => window.scrollTo(0, 0)} enterKeyHint="done" onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
     </div>
@@ -27,8 +27,8 @@ function PhoneField({ id, value, onChange }: { id: string; value: string; onChan
 export type DiscountDraft = { kind: "rm" | "pct"; text: string };
 
 /** One button until it is needed, then RM or % with the amount it takes off. */
-export function DiscountField({ subtotal, off, disc, setDisc }: { subtotal: number; off: number; disc: DiscountDraft | null; setDisc: (d: DiscountDraft | null) => void }) {
-  if (!disc) return <button type="button" className="sp-dadd" onClick={() => setDisc({ kind: "rm", text: "" })}><Percent aria-hidden /> Add discount</button>;
+export function DiscountField({ subtotal, off, disc, setDisc, bare }: { bare?: boolean; subtotal: number; off: number; disc: DiscountDraft | null; setDisc: (d: DiscountDraft | null) => void }) {
+  if (!disc) return <button type="button" className="sp-dadd" onClick={() => setDisc({ kind: "rm", text: "" })}><Percent aria-hidden /> Discount</button>;
   return (
     <div className="sp-disc">
       <div className="sp-dr">
@@ -38,8 +38,51 @@ export function DiscountField({ subtotal, off, disc, setDisc }: { subtotal: numb
         <input type="text" inputMode="decimal" autoComplete="off" autoFocus aria-label={disc.kind === "rm" ? "Discount in RM" : "Discount in percent"} placeholder={disc.kind === "rm" ? "e.g. 5" : "e.g. 10"} value={disc.text} onChange={(e) => setDisc({ ...disc, text: e.target.value.replace(/[^\d.,]/g, "").slice(0, 7) })} onBlur={() => window.scrollTo(0, 0)} enterKeyHint="done" onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />
         <button type="button" className="sp-dx" onClick={() => setDisc(null)} aria-label="Remove discount"><X aria-hidden /></button>
       </div>
-      {off > 0 && <div className="sp-dl"><span>Before discount {rm(subtotal)}</span><b>−{rm(off)}</b></div>}
+      {off > 0 && !bare && <div className="sp-dl"><span>Before discount {rm(subtotal)}</span><b>−{rm(off)}</b></div>}
     </div>
+  );
+}
+
+/** Sale lines are short on the till; the receipt keeps the full name. */
+const shortName = (l: CartLine) => l.name.replace(/ \((3 charms \+ name|buy two)\)$/, "").replace("Clicker House", "House") + (l.label ? ` (${l.label})` : "");
+
+/** One line per item. Tapping a line opens its buttons, so a long sale stays readable. */
+function SaleLines({ cart, onStep }: { cart: CartLine[]; onStep: (k: string, d: number) => void }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const before = useRef(new Map<string, number>());
+  // Keep the line that was just added or opened in view.
+  useEffect(() => {
+    const added = cart.find((l) => l.qty > (before.current.get(l.k) ?? 0));
+    before.current = new Map(cart.map((l) => [l.k, l.qty]));
+    const ul = list.current;
+    const li = ul?.children[cart.findIndex((l) => l.k === (added?.k ?? open))] as HTMLElement | undefined;
+    if (!ul || !li) return;
+    const u = ul.getBoundingClientRect(), r = li.getBoundingClientRect();
+    if (r.bottom > u.bottom) ul.scrollTop += r.bottom - u.bottom;
+    else if (r.top < u.top) ul.scrollTop -= u.top - r.top;
+  }, [cart, open]);
+  return (
+    <ul className="sp-lines" ref={list}>
+      {cart.map((l) => {
+        const on = open === l.k;
+        return (
+          <li key={l.k} className={on ? "open" : undefined}>
+            <button type="button" className="sl" aria-expanded={on} aria-label={`${l.qty} ${shortName(l)}, ${rm(lineTotal(l))}. ${on ? "Close" : "Change"}`} onClick={() => setOpen(on ? null : l.k)}>
+              <i className={l.qty > 1 ? "many" : undefined}>{l.qty}</i><span>{shortName(l)}</span><b>{lineTotal(l).toFixed(2)}</b>
+            </button>
+            {on && (
+              <div className="q">
+                <button type="button" onClick={() => onStep(l.k, -1)} aria-label={`Remove one ${l.name}`}><span aria-hidden>−</span></button>
+                <output>{l.qty}</output>
+                <button type="button" onClick={() => onStep(l.k, 1)} aria-label={`Add one ${l.name}`}><Plus aria-hidden /></button>
+                <button type="button" className="rm" onClick={() => { setOpen(null); onStep(l.k, -l.qty); }}><Trash2 aria-hidden /> Remove</button>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -69,29 +112,19 @@ export function SalePane({ cart, subtotal, off, disc, setDisc, total, count, hel
         <button type="button" className="sm" onClick={onHold} disabled={!cart.length}><Pause aria-hidden /> Hold</button>
         <button type="button" className={`sm${armed ? " arm" : ""}`} onClick={onClear} disabled={!cart.length}>{armed ? "Tap again" : "Clear"}</button>
       </div>
-      <ul className="sp-lines">
-        {cart.map((l) => (
-          <li key={l.k}>
-            <span className="t">{l.name.replace(/ \(3 charms \+ name\)$/, "")}{l.label ? ` (${l.label})` : ""}</span>
-            <span className="a">{rm(lineTotal(l))}</span>
-            <span className="q">
-              <button type="button" onClick={() => onStep(l.k, -1)} aria-label={`Remove one ${l.name}`}><span aria-hidden>−</span></button>
-              <output>{l.qty}</output>
-              <button type="button" onClick={() => onStep(l.k, 1)} aria-label={`Add one ${l.name}`}><Plus aria-hidden /></button>
-            </span>
-          </li>
-        ))}
-        {!cart.length && (
-          <li className="tk-empty">
-            Tap a picture to start a sale.
-            {held ? <button type="button" className="sm" onClick={onRecall}><History aria-hidden /> Recall held sale ({held})</button> : null}
-          </li>
-        )}
-      </ul>
+      {cart.length > 0 ? <SaleLines cart={cart} onStep={onStep} /> : (
+        <div className="sp-lines tk-empty">
+          Tap a picture to start a sale.
+          {held ? <button type="button" className="sm" onClick={onRecall}><History aria-hidden /> Recall held sale ({held})</button> : null}
+        </div>
+      )}
       {cart.length > 0 && (
         <div className="sp-pay">
-          <DiscountField subtotal={subtotal} off={off} disc={disc} setDisc={setDisc} />
-          <div className="sp-sum"><span>Total</span><strong>{rm(total)}</strong></div>
+          {disc && <DiscountField bare subtotal={subtotal} off={off} disc={disc} setDisc={setDisc} />}
+          <div className="sp-sum">
+            {disc ? <p>{off > 0 && <>Before {rm(subtotal)}<b>−{rm(off)}</b></>}</p> : <DiscountField subtotal={subtotal} off={off} disc={null} setDisc={setDisc} />}
+            <div><span>Total</span><strong>{rm(total)}</strong></div>
+          </div>
           <div className="sp-m" role="group" aria-label="How is the customer paying">
             {PAY.map((m) => <button key={m.id} type="button" aria-pressed={method === m.id} onClick={() => setMethod(m.id)}>{m.label}</button>)}
           </div>
@@ -109,9 +142,9 @@ export function SalePane({ cart, subtotal, off, disc, setDisc, total, count, hel
             </>
           )}
           {method === "tng" && (qr
-            ? <button type="button" className="sp-qr" onClick={onBigQr}><img src={qr} alt="" /><span><b>Show the QR</b><small>Tap to make it big for the customer</small></span></button>
-            : <label className="sp-qr add"><QrCode aria-hidden /><span><b>Add your QR</b><small>Pick the picture once, it stays here</small></span><input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onQr(f); }} /></label>)}
-          <PhoneField id="sp-phone" value={phone} onChange={setPhone} />
+            ? <button type="button" className="sp-qr" onClick={onBigQr}><img src={qr} alt="" /><span><b>Show the QR</b><small>Tap to make it big</small></span></button>
+            : <label className="sp-qr add"><QrCode aria-hidden /><span><b>Add your QR</b><small>Pick the picture once</small></span><input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) onQr(f); }} /></label>)}
+          <PhoneField id="sp-phone" label="Phone" value={phone} onChange={setPhone} />
           <button type="button" className="sp-go" disabled={short || phoneBad} onClick={() => onPaid(method, phoneMsisdn(phone), change)}>
             {phoneBad ? "Check the phone number" : method === "cash" ? "Cash received" : "Payment received"}
           </button>
