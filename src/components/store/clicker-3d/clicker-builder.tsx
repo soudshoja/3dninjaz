@@ -162,26 +162,29 @@ export function ClickerBuilder({
         {/* The clicker. Stays in view on phones while the options scroll. */}
         <div className="sticky top-16 z-20 lg:top-24 lg:self-start">
           <div
-            className="relative h-[34svh] min-h-60 overflow-hidden lg:h-[min(640px,calc(100svh-8.5rem))] lg:rounded-3xl"
+            className="relative h-[38svh] min-h-64 overflow-hidden lg:h-[min(640px,calc(100svh-8.5rem))] lg:rounded-3xl"
             style={{ background: "linear-gradient(#eef0fb, #dfe3f6)" }}
             data-clicker-stage
           >
-            <ClickerStage
-              ref={stage}
-              text={name || SAMPLE}
-              colours={colours}
-              sound={sound}
-              fallback={
-                <KeychainPreview
-                  text={name}
-                  baseHex={base.hex}
-                  clickerHex={cap.hex}
-                  letterHex={letter.hex}
-                  maxLength={maxKeys}
-                  placeholder={SAMPLE}
-                />
-              }
-            />
+            {/* On phones the clicker sits between the hint and the buttons. */}
+            <div className="absolute inset-x-0 bottom-14 top-8 lg:inset-0">
+              <ClickerStage
+                ref={stage}
+                text={name || SAMPLE}
+                colours={colours}
+                sound={sound}
+                fallback={
+                  <KeychainPreview
+                    text={name}
+                    baseHex={base.hex}
+                    clickerHex={cap.hex}
+                    letterHex={letter.hex}
+                    maxLength={maxKeys}
+                    placeholder={SAMPLE}
+                  />
+                }
+              />
+            </div>
             <p className="pointer-events-none absolute left-4 top-3 text-sm font-semibold text-slate-600">
               {name ? "Drag to turn, tap a key to click it" : "Sample name. Type yours to see it here."}
             </p>
