@@ -56,5 +56,19 @@ export type CounterReport = {
   items: Array<{ name: string; qty: number; amount: number }>;
   /** Discounts given. Items are listed before discount: items - discount = total. */
   discount: number;
-  sales: Array<{ id: string; no: string; total: number; method: string | null; items: number; at: string; event: string | null }>;
+  sales: Array<{
+    id: string; no: string; total: number; method: string | null; items: number; at: string; event: string | null;
+    /** What was sold, before any discount. */
+    lines: Array<{ name: string; qty: number; amount: number }>;
+    discount: number;
+    /** "10%" when the discount was a percentage. */
+    discountLabel: string | null;
+    /** Only the end of the customer's number: the till has no login. */
+    phoneEnd: string | null;
+  }>;
 };
+/** The last four digits of a phone number, enough to recognise a customer by. */
+export function phoneEnd(phone: string | null | undefined): string | null {
+  const d = (phone ?? "").replace(/\D/g, "");
+  return d.length >= 8 ? d.slice(-4) : null;
+}
