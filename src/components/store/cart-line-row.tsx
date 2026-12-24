@@ -6,6 +6,7 @@ import { Minus, Plus, Trash2 } from "lucide-react";
 import { BRAND } from "@/lib/brand";
 import { formatMYR } from "@/lib/format";
 import { useCartStore } from "@/stores/cart-store";
+import { useClickerShot } from "@/components/store/clicker-3d/clicker-shots";
 import type { HydratedCartItem } from "@/actions/cart";
 
 /**
@@ -33,6 +34,9 @@ export function CartLineRow({
   // key in the store: stocked = variantId, configurable = `${productId}::${hash}`
   const key = item.storeKey ?? item.variantId;
 
+  // Their own 3D clicker, when it was designed in this browser.
+  const shot = useClickerShot(key);
+
   const unit = parseFloat(item.unitPrice);
   const line = Number.isFinite(unit) ? unit * item.quantity : 0;
 
@@ -57,7 +61,10 @@ export function CartLineRow({
             backgroundColor: `${BRAND.blue}15`,
           }}
         >
-          {item.productImage ? (
+          {shot ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={shot} alt={`Your ${item.productName}`} className="h-full w-full object-contain" />
+          ) : item.productImage ? (
             <Image
               src={item.productImage}
               alt={item.productName}

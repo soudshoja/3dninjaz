@@ -13,6 +13,7 @@ import { RatingBadge } from "@/components/store/rating-badge";
 import type { HydratedOption, HydratedVariant } from "@/lib/variants";
 import type { PictureData } from "@/lib/image-manifest";
 import { ConfigurableProductView } from "@/components/store/configurable-product-view";
+import { ClickerBuilder, canBuildIn3D } from "@/components/store/clicker-3d/clicker-builder";
 import { SimpleProductView } from "@/components/store/simple-product-view";
 import { DescriptionDisplay } from "@/components/store/description-display";
 import { PdpProductCare, PdpColourNote } from "@/components/store/pdp-info-blocks";
@@ -118,17 +119,18 @@ export function ProductDetail({
     );
   }
   if ((product.productType === "configurable" || product.productType === "keychain" || product.productType === "vending") && configurableData) {
-    return (
-      <ConfigurableProductView
-        product={{ ...product, pictures }}
-        {...configurableData}
-        isWishlistedInitial={isWishlistedInitial}
-        ratingAvg={ratingAvg}
-        ratingCount={ratingCount}
-        hideBasePrice={product.hideBasePrice}
-        onAddToOrder={onAddToOrder}
-      />
-    );
+    const viewProps = {
+      product: { ...product, pictures },
+      ...configurableData,
+      isWishlistedInitial,
+      ratingAvg,
+      ratingCount,
+      hideBasePrice: product.hideBasePrice,
+      onAddToOrder,
+    };
+    // Square, letters-only clickers get the 3D builder. The admin POS, round
+    // clickers and clickers with icon keycaps keep the standard page.
+    return canBuildIn3D(viewProps) ? <ClickerBuilder {...viewProps} /> : <ConfigurableProductView {...viewProps} />;
   }
   const [selectedHydrated, setSelectedHydrated] = useState<HydratedVariant | null>(null);
   // Bug fix: track first missing option name for the Add-to-bag button label.
