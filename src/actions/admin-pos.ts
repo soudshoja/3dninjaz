@@ -1,6 +1,7 @@
 "use server";
 
 import { db } from "@/lib/db";
+import { discountAmount, type SaleDiscount } from "@/lib/pos-counter-types";
 import {
   orders,
   orderItems,
@@ -148,6 +149,8 @@ export type PosOrderInput = {
   orderId?: string;
   /** Counter (walk-in) sale: attribute to the shared "Counter sale" customer. */
   counterSale?: boolean;
+  /** Counter sale only: a discount on the whole sale, set at the till. */
+  counterDiscount?: SaleDiscount | null;
 };
 
 export type CreatePosOrderResult =
@@ -1058,7 +1061,7 @@ export async function createPosOrder(
 
   // ── Step 3: Coupon validation (read-only; redemption happens in tx) ──────
 
-  let discountAmount = 0;
+  let couponOff = 0;
   let validatedCouponId: string | null = null;
   let couponSnapshot: CouponSnapshot | null = null;
 
@@ -1102,7 +1105,7 @@ export async function createPosOrder(
 
     try {
       const result = applyCouponToSubtotal(subtotal, couponSnapshot);
-      discountAmount = result.discount;
+      couponOff = result.discount;
       validatedCouponId = couponRow.id;
     } catch (e) {
       return {
@@ -1112,6 +1115,9 @@ export async function createPosOrder(
       };
     }
   }
+
+  // A till discount is kept on the order, so invoices and accounting show it.
+  const counterOff = input.counterSale ? discountAmount(subtotal, input.counterDiscount) : 0;
 
   // ── Step 4: Compute shipping ─────────────────────────────────────────────
 
@@ -1169,7 +1175,7 @@ export async function createPosOrder(
 
   // ── Step 5: Compute totals ───────────────────────────────────────────────
 
-  const total = subtotal - discountAmount + shippingCost;
+  const total = subtotal - couponOff - counterOff + shippingCost;
 
   // ── Step 6: Generate IDs ─────────────────────────────────────────────────
 
@@ -1206,6 +1212,9 @@ export async function createPosOrder(
         paymentMethod,
         subtotal: subtotal.toFixed(2),
         shippingCost: shippingCost.toFixed(2),
+        ...(counterOff > 0
+          ? { discountAmount: counterOff.toFixed(2), discountCode: input.counterDiscount?.kind === "pct" ? `${Math.min(100, input.counterDiscount.value)}%` : null }
+          : {}),
         totalAmount: total.toFixed(2),
         currency: "MYR",
         customerEmail,

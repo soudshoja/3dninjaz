@@ -34,7 +34,7 @@ function addSale(r: CounterReport, s: StoredSale) {
     add(d);
   }
   if (!dayHit || !eventHit) return;
-  r.total += s.total; r.count += 1;
+  r.total += s.total; r.count += 1; r.discount += s.discount?.off ?? 0;
   r.pay[s.method] = (r.pay[s.method] ?? 0) + s.total;
   for (const l of s.lines) {
     const name = l.label ? `${l.name} (${l.label})` : l.name;
@@ -75,7 +75,7 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
   const r = useMemo(() => {
     // The store's answer plus sales still waiting here. With no answer: everything this device has.
     const base: CounterReport = hit ? structuredClone(hit) : {
-      event, day, all: { total: 0, sales: 0 }, shop: { total: 0, sales: 0 }, days: [], total: 0, count: 0, pay: {}, items: [], sales: [],
+      event, day, all: { total: 0, sales: 0 }, shop: { total: 0, sales: 0 }, days: [], total: 0, count: 0, pay: {}, items: [], discount: 0, sales: [],
       events: events.map((e) => ({ id: e.id, name: e.name, startedAt: e.startedAt, closedAt: e.closedAt, total: 0, sales: 0 })),
     };
     const seen = new Set(base.sales.map((x) => x.id));
@@ -164,7 +164,9 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
           <section className="rp-box o3">
             <h2>Items sold</h2>
             {r.items.length === 0 ? <p>{loading ? "Loading..." : "Nothing sold here yet."}</p> : (
-              <ul className="rp-it">{r.items.map((i) => <li key={i.name}><b>{i.qty}</b><span>{i.name}</span><b>{rmBig(i.amount)}</b></li>)}</ul>
+              <ul className="rp-it">{r.items.map((i) => <li key={i.name}><b>{i.qty}</b><span>{i.name}</span><b>{rmBig(i.amount)}</b></li>)}
+                {r.discount > 0 && <li><b /><span>Discounts given</span><b>−{rmBig(r.discount)}</b></li>}
+              </ul>
             )}
           </section>
         </div>
