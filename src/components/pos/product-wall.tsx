@@ -42,7 +42,8 @@ const rank = (p: CounterProduct) => (ORDER.includes(p.id) ? ORDER.indexOf(p.id) 
 function nameOf(p: CounterProduct, o: CounterOption): string {
   if (p.id === "till:charm-keychain") return "Charm Keychain";
   if (p.id === "till:bento-lunchbox") return `${o.label} Bento Lunchbox`;
-  if (p.id === "till:retro-lunchbox") return `Retro ${o.label}`;
+  if (p.id === "till:retro-lunchbox") return o.key === "1" ? "Retro Lunchbox" : `${o.label} Retro Lunchbox`;
+  if (p.id === "till:bento") return `${o.label} Bento`;
   if (p.mode === "single") return p.name.replace(/\s+clicker$/i, "");
   return p.mode === "deal" ? o.label : `${p.name} ${o.label}`;
 }
