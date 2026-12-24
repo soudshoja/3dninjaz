@@ -85,7 +85,7 @@ async function counterUserId(): Promise<string | null> {
   return login ? null : u.id;
 }
 
-import type { CounterOption, CounterProduct, CounterReport, SaleDiscount } from "@/lib/pos-counter-types";
+import { phoneEnd, type CounterOption, type CounterProduct, type CounterReport, type SaleDiscount } from "@/lib/pos-counter-types";
 export type { CounterOption, CounterProduct, CounterReport };
 
 /**
@@ -283,7 +283,7 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
   const mine = and(eq(orders.userId, ownerId), ne(orders.status, "cancelled"), gte(orders.createdAt, new Date(oldest)));
   const [rows, evs] = await Promise.all([
     db
-      .select({ id: orders.id, total: orders.totalAmount, discount: orders.discountAmount, method: orders.paymentMethod, at: orders.createdAt, eventId: orders.posEventId })
+      .select({ id: orders.id, total: orders.totalAmount, discount: orders.discountAmount, discountCode: orders.discountCode, phone: orders.shippingPhone, method: orders.paymentMethod, at: orders.createdAt, eventId: orders.posEventId })
       .from(orders)
       .where(mine)
       .orderBy(desc(orders.createdAt)),
@@ -325,9 +325,8 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
   if (!picked.length) return out;
 
   const shown = picked.slice(0, REPORT_ROWS);
-  const count = new Map<string, number>();
+  const sold = new Map<string, CounterReport["sales"][number]["lines"]>(shown.map((r) => [r.id, []]));
   const items = new Map<string, { name: string; qty: number; amount: number }>();
-  const shownIds = new Set(shown.map((r) => r.id));
   // In blocks: a long report can hold more ids than one statement should carry.
   for (let i = 0; i < picked.length; i += 1000) {
     const lines = await db
@@ -335,8 +334,8 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
       .from(orderItems)
       .where(inArray(orderItems.orderId, picked.slice(i, i + 1000).map((r) => r.id)));
     for (const l of lines) {
-      if (shownIds.has(l.orderId)) count.set(l.orderId, (count.get(l.orderId) ?? 0) + l.qty);
       const n = l.label ? `${l.name} (${l.label})` : l.name;
+      sold.get(l.orderId)?.push({ name: n, qty: l.qty, amount: l.qty * Number(l.unit) });
       const it = items.get(n) ?? { name: n, qty: 0, amount: 0 };
       it.qty += l.qty;
       it.amount += l.qty * Number(l.unit);
@@ -344,9 +343,13 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
     }
   }
   out.items = [...items.values()].sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
-  out.sales = shown.map((r) => ({
-    id: r.id, no: formatOrderNumber(r.id), total: Number(r.total), method: r.method, items: count.get(r.id) ?? 0,
-    at: r.at.toISOString(), event: r.eventId ? name.get(r.eventId) ?? null : null,
-  }));
+  out.sales = shown.map((r) => {
+    const lines = (sold.get(r.id) ?? []).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name));
+    return {
+      id: r.id, no: formatOrderNumber(r.id), total: Number(r.total), method: r.method, items: lines.reduce((n, l) => n + l.qty, 0),
+      at: r.at.toISOString(), event: r.eventId ? name.get(r.eventId) ?? null : null,
+      lines, discount: Number(r.discount) || 0, discountLabel: r.discountCode || null, phoneEnd: phoneEnd(r.phone),
+    };
+  });
   return out;
 }

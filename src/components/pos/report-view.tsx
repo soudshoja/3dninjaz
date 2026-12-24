@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { CounterReport } from "@/lib/pos-counter-types";
+import { ChevronDown } from "lucide-react";
+import { phoneEnd, type CounterReport } from "@/lib/pos-counter-types";
 import type { EventRow, StoredSale } from "./queue";
 import { dateMY, dayKeyMY, lineTotal, MNAME, orderNo, rm, rmBig, timeMY, weekdayMY } from "./shared";
 
@@ -42,7 +43,33 @@ function addSale(r: CounterReport, s: StoredSale) {
     if (!it) { it = { name, qty: 0, amount: 0 }; r.items.push(it); }
     it.qty += l.qty; it.amount += lineTotal(l);
   }
-  r.sales.push({ id: s.id, no: orderNo(s.id), total: s.total, method: s.method, items: s.lines.reduce((n, l) => n + l.qty, 0), at: new Date(s.at).toISOString(), event: s.eventName ?? null });
+  r.sales.push({ id: s.id, no: orderNo(s.id), total: s.total, method: s.method, items: s.lines.reduce((n, l) => n + l.qty, 0), at: new Date(s.at).toISOString(), event: s.eventName ?? null,
+    lines: s.lines.map((l) => ({ name: l.label ? `${l.name} (${l.label})` : l.name, qty: l.qty, amount: lineTotal(l) })).sort((a, b) => b.amount - a.amount || a.name.localeCompare(b.name)),
+    discount: s.discount?.off ?? 0, discountLabel: s.discount?.kind === "pct" ? `${s.discount.value}%` : null, phoneEnd: phoneEnd(s.phone) });
+}
+
+/** One sale as a line. Tapping it opens what was sold right under it. */
+function SaleRow({ s, withDate, waiting, open, onToggle }: { s: CounterReport["sales"][number]; withDate: boolean; waiting: boolean; open: boolean; onToggle: () => void }) {
+  const lines = s.lines ?? [];
+  return (
+    <li className={open ? "open" : undefined}>
+      <button type="button" className="rs-b" aria-expanded={open} aria-controls={`rs-${s.id}`} onClick={onToggle}>
+        <span className="rs-t"><b>{withDate ? `${dateMY(s.at)}, ` : ""}{timeMY(s.at)}</b><small>{s.method ? MNAME[s.method] ?? s.method : "?"} · {s.items} {s.items === 1 ? "item" : "items"}</small></span>
+        <strong>{rm(s.total)}</strong>
+        <ChevronDown aria-hidden />
+      </button>
+      {waiting && <span className="tag q">waiting to sync</span>}
+      {open && (
+        <div className="rs-d" id={`rs-${s.id}`}>
+          <ul>
+            {lines.map((l, i) => <li key={i}><b>{l.qty}</b><span>{l.name}</span><b>{l.amount.toFixed(2)}</b></li>)}
+            {s.discount > 0 && <li className="off"><b /><span>Discount{s.discountLabel ? ` ${s.discountLabel}` : ""}</span><b>−{s.discount.toFixed(2)}</b></li>}
+          </ul>
+          <p>{s.no}{` · ${s.event ?? "Shop counter"}`}{s.phoneEnd ? ` · Phone ending ${s.phoneEnd}` : ""}</p>
+        </div>
+      )}
+    </li>
+  );
 }
 
 /** Sales by event and by day on one page: tap an event, a day, or both. */
@@ -53,6 +80,7 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
   const [store, setStore] = useState<CounterReport | null>(null);
   const [state, setState] = useState<"loading" | "ok" | "offline" | "error">("loading");
   const [msg, setMsg] = useState("");
+  const [openSale, setOpenSale] = useState<string | null>(null);
   const loginRef = useRef(onLogin);
   loginRef.current = onLogin;
   useEffect(() => {
@@ -140,15 +168,8 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
           <section className="rp-box o4">
             <h2>Sales</h2>
             {r.sales.length === 0 ? <p>{loading ? "Loading..." : "No sales here yet."}</p> : (
-              <ul className="slist">
-                {r.sales.map((s) => (
-                  <li key={s.id}>
-                    <div><strong>{day === "all" ? `${dateMY(s.at)}, ` : ""}{timeMY(s.at)}</strong>{waiting.has(s.id) && <span className="tag q" style={{ marginLeft: 8 }}>waiting to sync</span>}</div>
-                    <div className="a">{rm(s.total)}</div>
-                    <div className="m">{s.method ? MNAME[s.method] ?? s.method : "?"} · {s.items} {s.items === 1 ? "item" : "items"}</div>
-                    <div className="m" style={{ justifySelf: "end" }}>{s.no}</div>
-                  </li>
-                ))}
+              <ul className="rs">
+                {r.sales.map((s) => <SaleRow key={s.id} s={s} withDate={day === "all"} waiting={waiting.has(s.id)} open={openSale === s.id} onToggle={() => setOpenSale((o) => (o === s.id ? null : s.id))} />)}
               </ul>
             )}
             {r.count > r.sales.length && <p>Showing the latest {r.sales.length} of {r.count} sales. The totals count all of them.</p>}
