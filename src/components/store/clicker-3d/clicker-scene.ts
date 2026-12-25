@@ -15,7 +15,7 @@ export type ClickerColours = { base: string; cap: string; letter: string };
 export type ClickerScene = {
   setText: (text: string) => void;
   setColours: (c: ClickerColours) => void;
-  /** Lifts the caps and letters apart for a moment, so a colour change is easy to see. */
+  /** Lifts the caps and letters apart for a moment, to show a new colour mix. */
   separate: () => void;
   resetView: () => void;
   /** A small square picture for the bag, or null when nothing can be drawn. */
