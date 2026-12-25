@@ -630,8 +630,8 @@ button.tile:active { transform: scale(.97); }
 
 /* ---------- report: events, days, totals and items on one page ---------- */
 .pos-root .rp { display: grid; gap: 12px; max-width: 1180px; margin: 0 auto; }
-.pos-root .rp-g { display: grid; grid-template-columns: minmax(0, 290px) minmax(0, 1fr); gap: 12px; align-items: start; }
-.pos-root .rp-c { display: grid; gap: 12px; min-width: 0; }
+.pos-root .rp-g { display: grid; grid-template-columns: minmax(0, 330px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.pos-root .rp-l { display: grid; gap: 12px; min-width: 0; align-content: start; }
 .pos-root .rp-box { background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 12px 14px; min-width: 0; }
 .pos-root .rp-box h2 { margin: 0 0 6px; font: 400 17px/1.2 var(--display); }
 .pos-root .rp-box p { margin: 0; color: var(--muted); font-weight: 600; font-size: 15px; }
@@ -640,17 +640,36 @@ button.tile:active { transform: scale(.97); }
 .pos-root .rp-ev small { font-size: 13px; font-weight: 600; color: var(--muted); } .pos-root .rp-ev small + small { text-align: right; }
 .pos-root .rp-ev[aria-pressed="true"] { background: var(--blue-soft); border-color: var(--blue); }
 .pos-root .rp-ev:active { background: var(--chip); }
-.pos-root .rp-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .pos-root .rp-h h2 { margin: 0; overflow-wrap: anywhere; min-width: 0; } .pos-root .rp-h h2 small { display: block; font: 600 13px var(--body); color: var(--muted); }
+.pos-root .rp-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .pos-root .rp-h h2 { margin: 0; overflow-wrap: anywhere; min-width: 0; } .pos-root .rp-h h2 small { display: block; white-space: nowrap; font: 600 13px var(--body); color: var(--muted); }
 .pos-root .rp-today { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 8px; font-weight: 700; } .pos-root .rp-today span { color: var(--muted); } .pos-root .rp-today b { font: 400 20px/1.1 var(--display); color: var(--green-dk); font-variant-numeric: tabular-nums; }
-.pos-root .rp-h strong { font: 400 32px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pos-root .rp-pay { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
-.pos-root .rp-pay div { background: var(--bg); border-radius: 12px; padding: 8px 10px; } .pos-root .rp-pay small { display: block; font-size: 13px; font-weight: 700; color: var(--muted); } .pos-root .rp-pay b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-root .rp-h strong { font: 400 26px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-root .rp-pay { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.pos-root .rp-pay button { min-width: 0; padding: 8px 10px; border: 2px solid transparent; border-radius: 12px; background: var(--bg); text-align: left; transition: transform .08s var(--ease); }
+.pos-root .rp-pay button:active { transform: scale(.97); } .pos-root .rp-pay [aria-pressed="true"] { border-color: var(--blue); background: var(--blue-soft); }
+.pos-root .rp-pay small { display: flex; align-items: center; gap: 5px; font-size: 13px; font-weight: 700; color: var(--muted); white-space: nowrap; } .pos-root .rp-pay svg { width: 16px; height: 16px; } .pos-root .rp-pay b { display: block; font: 400 17px/1.35 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-root .rp-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--chip); }
+.pos-root .rp-tabs button { flex: 1; min-height: 44px; padding: 0 8px; border: 0; border-radius: 10px; background: transparent; color: var(--muted); font-weight: 700; font-size: 15px; white-space: nowrap; }
+.pos-root .rp-tabs [aria-pressed="true"] { background: var(--ink); color: #fff; }
+.pos-root .rp-list { margin-top: 6px; } .pos-root .rp-list > p, .pos-root .rp-day > p { padding: 10px 0; }
+.pos-root .rp-only { display: flex; justify-content: space-between; align-items: center; font-weight: 700; } .pos-root .rp-only button, .pos-root .rp-more { min-height: 44px; border: 0; background: transparent; color: var(--blue-dk); font-weight: 700; font-size: 15px; } .pos-root .rp-more { width: 100%; }
+.pos-root .rp-day { border-bottom: 1px solid var(--line); } .pos-root .rp-day:last-child { border-bottom: 0; }
+.pos-root .rp-day > button:first-child { width: 100%; min-height: 58px; padding: 7px 0; border: 0; background: var(--card); display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 0 8px; align-items: center; text-align: left; }
+.pos-root .rp-day > button b { font-size: 16px; } .pos-root .rp-day > button strong { font: 400 17px/1.2 var(--display); font-variant-numeric: tabular-nums; } .pos-root .rp-day > button small { grid-column: 1 / -1; font-size: 13px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pos-root .rp-day svg { width: 18px; height: 18px; color: var(--muted); transition: transform .15s var(--ease); } .pos-root .rp-day.open > button:first-child svg { transform: rotate(180deg); }
+.pos-root .rp-day .rs { padding: 2px 0 2px 10px; }
 .pos-root .rp-it { list-style: none; margin: 0; padding: 0; } .pos-root .rp-it li { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 15px; font-weight: 600; } .pos-root .rp-it li:last-child { border-bottom: 0; } .pos-root .rp-it b { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pos-root .rp-box .slist li { padding: 8px 0; } .pos-root .rp-box .slist .a { font-size: 15px; }
 @media (max-width: 719px) {
-  .pos-root .rp-g { grid-template-columns: minmax(0, 1fr); } .pos-root .rp-c { display: contents; }
-  .pos-root .o1 { order: 1; } .pos-root .o2 { order: 2; } .pos-root .o3 { order: 3; } .pos-root .o4 { order: 4; }
-  .pos-root .rp-h strong { font-size: 26px; }
+  .pos-root .rp-g { grid-template-columns: minmax(0, 1fr); }
+  .pos-root .rp-days { flex-direction: row; overflow-x: auto; } .pos-root .rp-days .daychips { flex: none; overflow: visible; }
+  .pos-root .rp-days .daypick { grid-template-columns: none; gap: 0; }
+}
+/* tablets: the page fits the screen, and only the lists scroll */
+@media (min-width: 720px) and (min-height: 600px) {
+  .pos-root .rp { height: 100%; display: flex; flex-direction: column; } .pos-root .rp > * { flex: none; }
+  .pos-root .rp > .rp-g { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  .pos-root .rp-l { overflow-y: auto; } .pos-root .rp-p { display: flex; flex-direction: column; min-height: 0; } .pos-root .rp-list { flex: 1; min-height: 0; overflow-y: auto; }
+  .pos-root .rp-bad { max-height: 34%; overflow-y: auto; }
 }
 .pos-root .wtop .syncpill { flex: none; white-space: nowrap; }
 .pos-root .rp-box .slist .a { justify-self: end; }
@@ -665,9 +684,9 @@ button.tile:active { transform: scale(.97); }
 /* report: one line per sale, details open under it */
 .pos-root .rs { list-style: none; margin: 0; padding: 0; } .pos-root .rs > li { border-bottom: 1px solid var(--line); } .pos-root .rs > li:last-child { border-bottom: 0; }
 .pos-root .rs > li > .tag { margin: 0 0 8px; }
-.pos-root .rs-b { width: calc(100% + 12px); min-height: 52px; margin: 0 -6px; padding: 6px; border: 0; border-radius: 10px; background: transparent; display: grid; grid-template-columns: minmax(0, 1fr) auto 18px; gap: 8px; align-items: center; text-align: left; }
+.pos-root .rs-b { width: 100%; min-height: 44px; padding: 4px 0; border: 0; border-radius: 10px; background: transparent; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto 18px; gap: 8px; align-items: center; text-align: left; }
 .pos-root .rs-b:active { background: var(--chip); }
-.pos-root .rs-t b, .pos-root .rs-t small { display: block; line-height: 1.25; } .pos-root .rs-t b { font-size: 15px; } .pos-root .rs-t small { font-size: 13px; font-weight: 600; color: var(--muted); }
+.pos-root .rs-b b { font-size: 15px; white-space: nowrap; } .pos-root .rs-b small { font-size: 14px; font-weight: 600; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pos-root .rs-b strong { font: 400 15px var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pos-root .rs-b svg { width: 18px; height: 18px; color: var(--muted); transition: transform .15s var(--ease); } .pos-root .rs .open .rs-b svg { transform: rotate(180deg); }
 .pos-root .rs-d { margin: 0 0 10px; padding: 8px 10px; border-radius: 12px; background: var(--bg); animation: pos-fade .15s var(--ease) both; }

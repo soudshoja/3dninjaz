@@ -304,7 +304,7 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
   const dayOf = (at: Date) => new Date(at.getTime() + MYT_MS).toISOString().slice(0, 10);
   const inEvent = (id: string | null) => (event === "any" ? true : event === "all" ? id !== null : event === "shop" ? id === null : id === event);
   const perEvent = new Map<string, { total: number; sales: number }>();
-  const perDay = new Map<string, { total: number; sales: number }>();
+  const perDay = new Map<string, Omit<CounterReport["days"][number], "day">>();
   const add = (t: { total: number; sales: number }, v: number) => { t.total += v; t.sales += 1; };
   const picked: typeof rows = [];
   for (const r of rows) {
@@ -319,8 +319,8 @@ export async function getCounterReport(event: string, day: string): Promise<Coun
       } else add(out.shop, v);
     }
     if (eventHit) {
-      const t = perDay.get(k) ?? { total: 0, sales: 0 };
-      add(t, v); perDay.set(k, t);
+      const t = perDay.get(k) ?? { total: 0, sales: 0, pay: {} };
+      add(t, v); add((t.pay[r.method ?? "other"] ??= { total: 0, sales: 0 }), v); perDay.set(k, t);
     }
     if (dayHit && eventHit) {
       picked.push(r);
