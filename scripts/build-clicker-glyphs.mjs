@@ -1,22 +1,23 @@
 /**
- * Builds src/components/store/clicker-3d/glyphs.json: the outlines of the
- * raised letters on the 3D keyboard clicker, in millimetres and centred.
+ * Builds the outlines of the raised letters on the 3D clickers, in
+ * millimetres and centred. Both fonts are under the SIL Open Font License 1.1
+ * (see src/components/store/clicker-3d/GLYPHS-LICENSE.txt).
  *
- * Source font: Lilita One, Copyright (c) 2011 Juan Montoreano, SIL Open Font
- * License 1.1 (see src/components/store/clicker-3d/GLYPHS-LICENSE.txt).
- *
- * Run: node scripts/build-clicker-glyphs.mjs <path to LilitaOne-Regular.ttf>
+ * Square keys, Lilita One:
+ *   node scripts/build-clicker-glyphs.mjs LilitaOne-Regular.ttf glyphs.json 8.6 10.4
+ * Round keys, Courier Prime Bold:
+ *   node scripts/build-clicker-glyphs.mjs CourierPrime-Bold.ttf glyphs-round.json 7.2 8.6
  */
 import fs from "node:fs";
 import opentype from "three/examples/jsm/libs/opentype.module.js";
 
-const src = process.argv[2];
-if (!src) throw new Error("Pass the path to the .ttf file");
+const [src, name, capHeight, maxWidth] = process.argv.slice(2);
+if (!maxWidth) throw new Error("Pass the .ttf file, the output name, the capital height and the widest letter (mm)");
 const buf = fs.readFileSync(src);
 const font = opentype.parse(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength));
 
-const CAP_HEIGHT_MM = 8.6;
-const MAX_WIDTH_MM = 10.4;
+const CAP_HEIGHT_MM = Number(capHeight);
+const MAX_WIDTH_MM = Number(maxWidth);
 const capUnits = font.charToGlyph("H").getBoundingBox().y2;
 const r = (n) => Math.round(n * 1000) / 1000;
 
@@ -38,5 +39,5 @@ for (const ch of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") {
     return a;
   });
 }
-fs.writeFileSync("src/components/store/clicker-3d/glyphs.json", JSON.stringify(out));
+fs.writeFileSync(`src/components/store/clicker-3d/${name}`, JSON.stringify(out));
 console.log(Object.keys(out).length, "glyphs");
