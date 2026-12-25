@@ -225,6 +225,16 @@ export async function sendCounterReceipt(orderId: string, phone: string): Promis
 }
 
 export type CounterTodaySale = { id: string; no: string; total: number; method: string | null; items: number; at: string };
+/** Every counter sale so far, all days and events together. */
+export async function getCounterToDate(): Promise<{ total: number; sales: number }> {
+  const ownerId = await counterUserId();
+  if (!ownerId) return { total: 0, sales: 0 };
+  const [r] = await db
+    .select({ total: sql<string>`COALESCE(SUM(${orders.totalAmount}), 0)`, sales: sql<number>`COUNT(*)` })
+    .from(orders)
+    .where(eq(orders.userId, ownerId));
+  return { total: Number(r?.total ?? 0), sales: Number(r?.sales ?? 0) };
+}
 /** Today's counter sales, or every sale of one event when an event id is given. */
 export async function getCounterToday(eventId?: string | null): Promise<CounterTodaySale[]> {
   const ownerId = await counterUserId();

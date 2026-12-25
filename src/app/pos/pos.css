@@ -386,6 +386,7 @@ button.tile:active { transform: scale(.97); }
 .pos-root .evn small, .pos-root .evt small { color: var(--muted); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pos-root .evt { display: grid; justify-items: end; gap: 1px; }
 .pos-root .evt strong { font: 400 20px/1.1 var(--display); color: var(--green-dk); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pos-root .evt small b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .pos-root .app.focus .evbar { max-width: 920px; }
 
 .pos-root .opentill { height: 100%; display: grid; grid-template-rows: auto minmax(0, 1fr); padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
@@ -427,7 +428,7 @@ button.tile:active { transform: scale(.97); }
 .pos-root .ev-note { margin: 0; color: var(--muted); font-size: 14px; }
 .pos-root .ev-k { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .pos-root .ev-k .kpi { background: var(--bg); }
-.pos-root .ev-k .kpi strong { font-size: 24px; }
+.pos-root .ev-k .kpi { padding: 12px; } .pos-root .ev-k .kpi strong { font-size: 19px; white-space: nowrap; }
 .pos-root .sm.wide { width: 100%; min-height: 52px; justify-content: center; font-size: 15px; }
 .pos-root .sm.end { border-color: var(--danger); color: var(--danger); }
 .pos-root .sm.end.arm { background: var(--danger); color: #fff; }
@@ -522,7 +523,11 @@ button.tile:active { transform: scale(.97); }
 .pos-root .wt-ev span { min-width: 0; display: grid; }
 .pos-root .wt-ev b { font: 400 16px/1.15 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pos-root .wt-ev small { font-size: 13px; font-weight: 700; color: rgba(255,255,255,.82); white-space: nowrap; }
-.pos-root .wt-sum { margin-left: auto; text-align: right; white-space: nowrap; }
+.pos-root .wt-sums { margin-left: auto; display: flex; align-items: center; gap: 14px; }
+.pos-root .wt-sum { text-align: right; white-space: nowrap; }
+.pos-root .wt-sum.all { padding-left: 14px; border-left: 2px solid rgba(255,255,255,.22); }
+.pos-root .app.wide .wt-sum.all strong { color: #fff; }
+@media (max-width: 999px) { .pos-root .wt-sums { gap: 10px; } .pos-root .wt-sum.all { padding-left: 10px; } .pos-root .wt-sum small span { display: none; } .pos-root .app.wide .wt-sum strong { font-size: 18px; } }
 .pos-root .wt-sum small { display: block; font-size: 13px; font-weight: 700; color: rgba(255,255,255,.82); }
 .pos-root .wt-sum strong { display: block; font: 400 22px/1.1 var(--display); color: var(--green); font-variant-numeric: tabular-nums; }
 .pos-root .wt-net { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; color: rgba(255,255,255,.82); }
@@ -636,6 +641,7 @@ button.tile:active { transform: scale(.97); }
 .pos-root .rp-ev[aria-pressed="true"] { background: var(--blue-soft); border-color: var(--blue); }
 .pos-root .rp-ev:active { background: var(--chip); }
 .pos-root .rp-h { display: flex; justify-content: space-between; align-items: center; gap: 10px; } .pos-root .rp-h h2 { margin: 0; overflow-wrap: anywhere; min-width: 0; } .pos-root .rp-h h2 small { display: block; font: 600 13px var(--body); color: var(--muted); }
+.pos-root .rp-today { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-top: 8px; font-weight: 700; } .pos-root .rp-today span { color: var(--muted); } .pos-root .rp-today b { font: 400 20px/1.1 var(--display); color: var(--green-dk); font-variant-numeric: tabular-nums; }
 .pos-root .rp-h strong { font: 400 32px/1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pos-root .rp-pay { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
 .pos-root .rp-pay div { background: var(--bg); border-radius: 12px; padding: 8px 10px; } .pos-root .rp-pay small { display: block; font-size: 13px; font-weight: 700; color: var(--muted); } .pos-root .rp-pay b { font-size: 15px; font-variant-numeric: tabular-nums; white-space: nowrap; }
