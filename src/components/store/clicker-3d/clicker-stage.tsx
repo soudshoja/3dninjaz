@@ -7,7 +7,7 @@ import { playClick } from "./click-sound";
 
 export type ClickerStageHandle = Pick<ClickerScene, "separate" | "resetView" | "snapshot">;
 
-/** Loads Three.js only when this is on the page. Shows `fallback` if 3D cannot run. */
+/** Loads Three.js only when this is on the page. Shows `fallback` until it is ready. */
 export function ClickerStage({
   ref,
   shape,
@@ -31,16 +31,19 @@ export function ClickerStage({
 
   useEffect(() => {
     let gone = false;
-    // Wait for a quiet moment, so the page itself comes up first.
+    const load = () =>
+      Promise.all([import("./clicker-scene"), shape === "round" ? import("./glyphs-round.json") : import("./glyphs.json")]);
+    // Download at once, but build the scene in a quiet moment so the page answers first.
     const quiet = new Promise<void>((done) => {
       if ("requestIdleCallback" in window) window.requestIdleCallback(() => done(), { timeout: 1500 });
       else setTimeout(done, 200);
     });
-    quiet
-      .then(() => Promise.all([
-        import("./clicker-scene"),
-        shape === "round" ? import("./glyphs-round.json") : import("./glyphs.json"),
-      ]))
+    // A phone can lose its signal for a moment: try twice more before giving up.
+    const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+    load()
+      .catch(() => pause(1500).then(load))
+      .catch(() => pause(4000).then(load))
+      .then((parts) => quiet.then(() => parts))
       .then(([{ createClickerScene }, glyphs]) => {
         if (gone || !canvasRef.current) return;
         sceneRef.current = createClickerScene(canvasRef.current, {
@@ -69,16 +72,25 @@ export function ClickerStage({
     snapshot: () => sceneRef.current?.snapshot() ?? null,
   }));
 
-  if (state === "failed") {
-    return <div className="flex h-full w-full items-center justify-center p-4">{fallback}</div>;
-  }
+  // The flat preview shows the name and colours at once, and stays if 3D cannot run.
   return (
-    <canvas
-      ref={canvasRef}
-      role="img"
-      aria-label={`3D preview of a clicker that says ${text}. Drag to turn it.`}
-      className="block h-full w-full transition-opacity duration-300"
-      style={{ opacity: state === "ready" ? 1 : 0 }}
-    />
+    <div className="relative h-full w-full">
+      <div
+        className="absolute inset-0 flex items-center justify-center p-4 transition-opacity duration-300"
+        style={{ opacity: state === "ready" ? 0 : 1 }}
+        aria-hidden={state === "ready"}
+      >
+        {fallback}
+      </div>
+      {state !== "failed" ? (
+        <canvas
+          ref={canvasRef}
+          role="img"
+          aria-label={`3D preview of a clicker that says ${text}. Drag to turn it.`}
+          className="absolute inset-0 block h-full w-full transition-opacity duration-300"
+          style={{ opacity: state === "ready" ? 1 : 0 }}
+        />
+      ) : null}
+    </div>
   );
 }

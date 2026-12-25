@@ -18,7 +18,8 @@ import {
 import { hashConfigurationData } from "@/lib/config-hash";
 import type { PublicConfigField } from "@/lib/configurable-product-data";
 import { useCartStore } from "@/stores/cart-store";
-import { buildSummary, type ConfigurableProductViewProps } from "@/components/store/configurable-product-view";
+import { buildSummary } from "@/lib/config-summary";
+import type { ConfigurableProductViewProps } from "@/components/store/configurable-product-view";
 import { DescriptionDisplay } from "@/components/store/description-display";
 import { KeychainPreview } from "@/components/store/keychain-preview";
 import { PdpColourNote, PdpProductCare } from "@/components/store/pdp-info-blocks";
@@ -32,20 +33,6 @@ import { ClickerStage, type ClickerStageHandle } from "./clicker-stage";
 const SAMPLE = "NINJA";
 /** Colours the builder opens with: base, keycap, letter. */
 const START = [BRAND.purple, "#FFFFFF", "#EC008C"];
-
-/** The 3D page covers clickers made of letters and three colours only. */
-export function canBuildIn3D(props: ConfigurableProductViewProps): boolean {
-  const { product, fields, onAddToOrder } = props;
-  if (onAddToOrder || product.productType !== "keychain") return false;
-  const names = fields.filter((f) => f.fieldType === "text" || f.fieldType === "keycapseq");
-  const colours = fields.filter((f) => f.fieldType === "colour");
-  if (names.length !== 1 || colours.length !== 3 || fields.length !== 4) return false;
-  if (colours.some((f) => !f.resolvedColours?.length)) return false;
-  if (names[0].fieldType === "keycapseq") {
-    return (names[0].config as KeycapSeqConfig).allowedIconIds.length === 0;
-  }
-  return props.unitField === names[0].id;
-}
 
 function isLight(hex: string) {
   return contrast(hex, "#000000") > 9;
@@ -148,7 +135,7 @@ export function ClickerBuilder({
       type="button"
       onClick={addToBag}
       disabled={soldOut}
-      className="inline-flex min-h-14 flex-1 items-center justify-center gap-2 rounded-2xl px-5 text-base font-extrabold transition active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="inline-flex min-h-14 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-2xl px-3 text-base lg:px-5 font-extrabold transition active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2"
       style={
         soldOut
           ? { backgroundColor: "#e2e8f0", color: "#64748b" }
@@ -166,15 +153,14 @@ export function ClickerBuilder({
   return (
     <div style={{ backgroundColor: BRAND.cream, color: BRAND.ink }}>
       <div className="mx-auto max-w-7xl lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:gap-8 lg:px-6 lg:py-8">
-        {/* The clicker. Stays in view on phones while the options scroll. */}
-        <div className="sticky top-16 z-20 lg:top-24 lg:self-start">
+        {/* The clicker. Stays in view on phones while the options scroll; its hint line slides under the menu to save room. */}
+        <div className="sticky top-7 z-20 lg:top-24 lg:self-start">
           <div
-            className="relative h-[38svh] min-h-64 overflow-hidden lg:h-[min(640px,calc(100svh-8.5rem))] lg:rounded-3xl"
+            className="relative h-[34svh] max-h-80 min-h-60 overflow-hidden lg:max-h-none lg:h-[min(640px,calc(100svh-8.5rem))] lg:rounded-3xl"
             style={{ background: "linear-gradient(#eef0fb, #dfe3f6)" }}
             data-clicker-stage
           >
-            {/* On phones the clicker sits between the hint and the buttons. */}
-            <div className="absolute inset-x-0 bottom-14 top-8 lg:inset-0">
+            <div className="absolute inset-x-0 bottom-1 top-9 lg:inset-0">
               <ClickerStage
                 ref={stage}
                 shape={shape}
@@ -194,11 +180,11 @@ export function ClickerBuilder({
                 }
               />
             </div>
-            <p className="pointer-events-none absolute left-4 top-3 text-sm font-semibold text-slate-600">
+            <p className="pointer-events-none absolute left-4 top-2 text-sm font-semibold text-slate-600">
               {name ? "Drag to turn, tap a key to click it" : "Sample name. Type yours to see it here."}
             </p>
-            <div className="absolute inset-x-3 bottom-3 flex items-center justify-between gap-2">
-              <button type="button" className={tool} onClick={shuffle}>
+            <div className="absolute bottom-2 right-2 flex items-center justify-between gap-2 lg:inset-x-3 lg:bottom-3">
+              <button type="button" className={`${tool} max-lg:hidden`} onClick={shuffle}>
                 <Shuffle size={18} aria-hidden="true" /> Surprise me
               </button>
               <div className="flex gap-2">
@@ -225,7 +211,7 @@ export function ClickerBuilder({
         </div>
 
         {/* Options */}
-        <div className="flex min-w-0 flex-col gap-6 px-4 py-6 lg:px-0 lg:py-0">
+        <div className="flex min-w-0 flex-col gap-5 px-4 py-4 lg:gap-6 lg:px-0 lg:py-0">
           <header>
             {product.category ? (
               <a
@@ -236,7 +222,7 @@ export function ClickerBuilder({
                 {product.category.name}
               </a>
             ) : null}
-            <h1 className="mt-1 font-[var(--font-heading)] text-3xl leading-tight lg:text-4xl">{product.name}</h1>
+            <h1 className="mt-1 font-[var(--font-heading)] text-2xl leading-tight lg:text-4xl">{product.name}</h1>
             {ratingCount > 0 ? (
               <div className="mt-2">
                 <RatingBadge avg={ratingAvg} count={ratingCount} size="md" />
@@ -262,7 +248,7 @@ export function ClickerBuilder({
               enterKeyHint="done"
               onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
               aria-describedby="clicker-name-help"
-              className="h-14 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 text-xl font-bold tracking-[0.12em] outline-none transition focus:border-[#7360F2] focus:ring-4 focus:ring-[#7360F2]/20"
+              className="h-14 w-full rounded-2xl border-2 border-slate-300 bg-white px-4 text-xl font-bold tracking-[0.12em] outline-none scroll-mt-[calc(34svh+4rem)] transition focus:border-[#7360F2] focus:ring-4 focus:ring-[#7360F2]/20"
             />
             <p id="clicker-name-help" className="mt-2 text-sm text-slate-600">
               {nameConfig.allowedChars === "A-Z" ? "Letters only, one per key." : "One character per key."}
@@ -270,37 +256,48 @@ export function ClickerBuilder({
           </div>
 
           <div>
-            <div role="tablist" aria-label="Part to colour" className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-200/70 p-1">
-              {parts.map((f, i) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  role="tab"
-                  id={`clicker-tab-${i}`}
-                  aria-selected={part === i}
-                  aria-controls="clicker-colours"
-                  onClick={() => {
-                    setPart(i);
-                    stage.current?.separate();
-                  }}
-                  className={`flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-bold transition focus-visible:outline-2 ${
-                    part === i ? "bg-white shadow-sm" : "text-slate-700 hover:bg-white/50"
-                  }`}
-                >
-                  <span
-                    className="h-4 w-4 shrink-0 rounded-full ring-1 ring-black/20"
-                    style={{ backgroundColor: chosen[i].hex }}
-                    aria-hidden="true"
-                  />
-                  {f.label}
-                </button>
-              ))}
+            {/* On phones the parts stay right under the clicker while the colours scroll. */}
+            <div
+              className="sticky top-[calc(1.75rem+clamp(15rem,34svh,20rem))] z-10 -mx-4 px-4 py-2 lg:static lg:mx-0 lg:p-0"
+              style={{ backgroundColor: BRAND.cream }}
+            >
+              <div role="tablist" aria-label="Part to colour" className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-200 p-1">
+                {parts.map((f, i) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    role="tab"
+                    id={`clicker-tab-${i}`}
+                    aria-selected={part === i}
+                    aria-controls="clicker-colours"
+                    onClick={() => {
+                      setPart(i);
+                      stage.current?.separate();
+                    }}
+                    className={`flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-bold transition focus-visible:outline-2 ${
+                      part === i ? "bg-white shadow-sm" : "text-slate-700 hover:bg-white/50"
+                    }`}
+                  >
+                    <span
+                      className="h-4 w-4 shrink-0 rounded-full ring-1 ring-black/20"
+                      style={{ backgroundColor: chosen[i].hex }}
+                      aria-hidden="true"
+                    />
+                    {f.label}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div id="clicker-colours" role="tabpanel" aria-labelledby={`clicker-tab-${part}`} className="mt-4">
-              <p className="mb-3 text-sm" aria-live="polite">
-                <span className="text-slate-600">{parts[part].label} colour: </span>
-                <span className="font-bold">{chosen[part].name}</span>
-              </p>
+            <div id="clicker-colours" role="tabpanel" aria-labelledby={`clicker-tab-${part}`} className="mt-2 lg:mt-4">
+              <div className="mb-3 flex items-center justify-between gap-3">
+                <p className="text-sm" aria-live="polite">
+                  <span className="text-slate-600">{parts[part].label} colour: </span>
+                  <span className="font-bold">{chosen[part].name}</span>
+                </p>
+                <button type="button" className={`${tool} shrink-0 lg:hidden`} onClick={shuffle}>
+                  <Shuffle size={18} aria-hidden="true" /> Surprise me
+                </button>
+              </div>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-2">
                 {(parts[part].resolvedColours ?? []).map((c) => {
                   const on = c.id === chosen[part].id;
@@ -348,7 +345,7 @@ export function ClickerBuilder({
       <div className="relative z-30 mx-auto grid max-w-7xl gap-8 px-4 pb-32 pt-4 lg:grid-cols-2 lg:px-6 lg:pb-12" style={{ backgroundColor: BRAND.cream }}>
         {product.images.length > 0 ? (
           <div className="min-w-0">
-            <ProductGallery images={product.images} pictures={product.pictures} alt={product.name} />
+            <ProductGallery belowFold images={product.images} pictures={product.pictures} alt={product.name} />
           </div>
         ) : null}
         <div className="min-w-0">
@@ -370,7 +367,7 @@ export function ClickerBuilder({
         className="fixed inset-x-0 bottom-0 z-40 flex items-center gap-4 border-t border-black/10 bg-white px-4 pt-3 lg:hidden"
         style={{ paddingBottom: "calc(14px + env(safe-area-inset-bottom, 0px))" }}
       >
-        <p className="text-2xl font-extrabold tabular-nums">{priceText}</p>
+        <p className="whitespace-nowrap text-xl font-extrabold tabular-nums min-[390px]:text-2xl">{priceText}</p>
         {buyButton}
       </div>
     </div>

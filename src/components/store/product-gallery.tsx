@@ -34,11 +34,14 @@ export function ProductGallery({
   images,
   pictures,
   alt,
+  belowFold = false,
 }: {
   images: string[];
   /** Phase 7 (07-08) — pre-resolved manifests, indexed parallel to images. */
   pictures?: PictureData[];
   alt: string;
+  /** The photos are far down the page: load them when the visitor gets near. */
+  belowFold?: boolean;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const stripRef = useRef<HTMLUListElement>(null);
@@ -174,8 +177,8 @@ export function ProductGallery({
                         src={pic.fallbackSrc}
                         alt={i === 0 ? alt : ""}
                         className="absolute inset-0 h-full w-full object-cover"
-                        fetchPriority={i === 0 ? "high" : undefined}
-                        loading={i === 0 ? undefined : "lazy"}
+                        fetchPriority={i === 0 && !belowFold ? "high" : undefined}
+                        loading={i === 0 && !belowFold ? undefined : "lazy"}
                       />
                     </picture>
                   ) : (
@@ -184,8 +187,8 @@ export function ProductGallery({
                       src={img}
                       alt={i === 0 ? alt : ""}
                       className="absolute inset-0 h-full w-full object-cover"
-                      fetchPriority={i === 0 ? "high" : undefined}
-                      loading={i === 0 ? undefined : "lazy"}
+                      fetchPriority={i === 0 && !belowFold ? "high" : undefined}
+                      loading={i === 0 && !belowFold ? undefined : "lazy"}
                     />
                   )}
                 </div>
