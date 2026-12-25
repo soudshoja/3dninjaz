@@ -270,10 +270,7 @@ export function ClickerBuilder({
                     id={`clicker-tab-${i}`}
                     aria-selected={part === i}
                     aria-controls="clicker-colours"
-                    onClick={() => {
-                      setPart(i);
-                      stage.current?.separate();
-                    }}
+                    onClick={() => setPart(i)}
                     className={`flex h-12 items-center justify-center gap-2 rounded-xl text-sm font-bold transition focus-visible:outline-2 ${
                       part === i ? "bg-white shadow-sm" : "text-slate-700 hover:bg-white/50"
                     }`}
