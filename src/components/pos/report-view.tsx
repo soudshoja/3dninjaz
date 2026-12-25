@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Banknote, ChevronDown, Landmark, QrCode } from "lucide-react";
 import { phoneEnd, type CounterReport } from "@/lib/pos-counter-types";
 import type { EventRow, StoredSale } from "./queue";
 import { dateMY, dayKeyMY, lineTotal, MNAME, orderNo, rm, rmBig, timeMY, weekdayMY } from "./shared";
@@ -31,8 +31,8 @@ function addSale(r: CounterReport, s: StoredSale) {
   }
   if (eventHit) {
     let d = r.days.find((x) => x.day === key);
-    if (!d) { d = { day: key, total: 0, sales: 0 }; r.days.push(d); }
-    add(d);
+    if (!d) { d = { day: key, total: 0, sales: 0, pay: {} }; r.days.push(d); }
+    add(d); add((d.pay[s.method] ??= { total: 0, sales: 0 }));
   }
   if (!dayHit || !eventHit) return;
   r.total += s.total; r.count += 1; r.discount += s.discount?.off ?? 0;
@@ -48,13 +48,25 @@ function addSale(r: CounterReport, s: StoredSale) {
     discount: s.discount?.off ?? 0, discountLabel: s.discount?.kind === "pct" ? `${s.discount.value}%` : null, phoneEnd: phoneEnd(s.phone) });
 }
 
+const plural = (n: number) => `${n} ${n === 1 ? "sale" : "sales"}`;
+const methodName = (m: string) => MNAME[m] ?? "Other";
+const PAY_ICON: Record<string, typeof Banknote> = { cash: Banknote, tng: QrCode };
+/** Rows shown before "Show more", so a busy day never fills the page. A phone lists half as many sales. */
+const FIRST = 10;
+
+/** A phone-width till: events move into a tab. */
+const NARROW = "(max-width: 719px)";
+function useNarrow(): boolean {
+  return useSyncExternalStore((cb) => { const m = window.matchMedia(NARROW); m.addEventListener("change", cb); return () => m.removeEventListener("change", cb); }, () => window.matchMedia(NARROW).matches, () => false);
+}
+
 /** One sale as a line. Tapping it opens what was sold right under it. */
-function SaleRow({ s, withDate, waiting, open, onToggle }: { s: CounterReport["sales"][number]; withDate: boolean; waiting: boolean; open: boolean; onToggle: () => void }) {
+function SaleRow({ s, waiting, open, onToggle }: { s: CounterReport["sales"][number]; waiting: boolean; open: boolean; onToggle: () => void }) {
   const lines = s.lines ?? [];
   return (
     <li className={open ? "open" : undefined}>
       <button type="button" className="rs-b" aria-expanded={open} aria-controls={`rs-${s.id}`} onClick={onToggle}>
-        <span className="rs-t"><b>{withDate ? `${dateMY(s.at)}, ` : ""}{timeMY(s.at)}</b><small>{s.method ? MNAME[s.method] ?? s.method : "?"} · {s.items} {s.items === 1 ? "item" : "items"}</small></span>
+        <b>{timeMY(s.at)}</b><small>{methodName(s.method ?? "other")} · {s.items} {s.items === 1 ? "item" : "items"}</small>
         <strong>{rm(s.total)}</strong>
         <ChevronDown aria-hidden />
       </button>
@@ -81,6 +93,17 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
   const [state, setState] = useState<"loading" | "ok" | "offline" | "error">("loading");
   const [msg, setMsg] = useState("");
   const [openSale, setOpenSale] = useState<string | null>(null);
+  const [method, setMethod] = useState<string | null>(null);
+  const [tabPick, setTab] = useState<"sales" | "items" | "events">("sales");
+  // Which day is unfolded under "All days". undefined: the newest one with sales.
+  const [openDay, setOpenDay] = useState<string | null | undefined>(undefined);
+  const [more, setMore] = useState(false);
+  const narrow = useNarrow();
+  const tab = tabPick === "events" && !narrow ? "sales" : tabPick;
+  // A new choice starts from a short list again.
+  const fresh = () => { setOpenDay(undefined); setMore(false); setOpenSale(null); };
+  const pickDay = (d: string) => { setDay(d); fresh(); };
+  const pickEvent = (id: string) => { setEvent(id); fresh(); if (narrow) setTab("sales"); };
   const loginRef = useRef(onLogin);
   loginRef.current = onLogin;
   useEffect(() => {
@@ -108,8 +131,8 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
     };
     const seen = new Set(base.sales.map((x) => x.id));
     for (const s of sales) if (!seen.has(s.id) && (hit ? s.status === "queued" : s.status !== "failed")) addSale(base, s);
-    if (!base.days.some((d) => d.day === today)) base.days.push({ day: today, total: 0, sales: 0 });
-    if (day !== "all" && !base.days.some((d) => d.day === day)) base.days.push({ day, total: 0, sales: 0 });
+    if (!base.days.some((d) => d.day === today)) base.days.push({ day: today, total: 0, sales: 0, pay: {} });
+    if (day !== "all" && !base.days.some((d) => d.day === day)) base.days.push({ day, total: 0, sales: 0, pay: {} });
     base.days.sort((a, b) => b.day.localeCompare(a.day));
     base.items.sort((a, b) => b.amount - a.amount);
     base.sales.sort((a, b) => b.at.localeCompare(a.at));
@@ -125,10 +148,42 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
   const waiting = new Set(sales.filter((s) => s.status === "queued").map((s) => s.id));
   const title = event === "all" ? "All events" : event === "shop" ? "Shop counter" : r.events.find((e) => e.id === event)?.name ?? "Event";
   const row = (id: string, name: string, note: string, t: { total: number; sales: number }, cls = "") => (
-    <button key={id} type="button" className={`rp-ev${cls}`} aria-pressed={event === id} onClick={() => setEvent(id)}>
-      <b>{name}</b><strong>{money(t.total)}</strong><small>{note}</small><small>{loading ? "" : `${t.sales} ${t.sales === 1 ? "sale" : "sales"}`}</small>
+    <button key={id} type="button" className={`rp-ev${cls}`} aria-pressed={event === id} onClick={() => pickEvent(id)}>
+      <b>{name}</b><strong>{money(t.total)}</strong><small>{note}</small><small>{loading ? "" : plural(t.sales)}</small>
     </button>
   );
+  // Takings by payment type for what is on screen. Cash and Touch 'n Go always show, even at zero.
+  const pay = new Map<string, { total: number; sales: number }>([["cash", { total: 0, sales: 0 }], ["tng", { total: 0, sales: 0 }]]);
+  for (const d of r.days) {
+    if (day !== "all" && d.day !== day) continue;
+    for (const [m, t] of Object.entries(d.pay)) { const p = pay.get(m) ?? { total: 0, sales: 0 }; pay.set(m, { total: p.total + t.total, sales: p.sales + t.sales }); }
+  }
+  // Sales by day, each with its own total. The store lists the latest sales only, so an old day can have fewer rows than sales.
+  const groups = r.days.filter((d) => day === "all" || d.day === day)
+    .map((d) => ({ day: d.day, pay: d.pay, sum: method ? d.pay[method] ?? { total: 0, sales: 0 } : d, rows: r.sales.filter((s) => dayKeyMY(s.at) === d.day && (!method || (s.method ?? "other") === method)) }))
+    .filter((g) => g.sum.sales > 0);
+  const opened = day !== "all" ? day : openDay === undefined ? groups[0]?.day ?? null : openDay;
+  const first = narrow ? FIRST / 2 : FIRST;
+  const showMore = (n: number, shown: number) => n > shown && !more && <button type="button" className="rp-more" onClick={() => setMore(true)}>Show {n - shown} more</button>;
+  const saleRows = (g: (typeof groups)[number]) => (
+    <>
+      <ul className="rs">
+        {(more ? g.rows : g.rows.slice(0, first)).map((s) => <SaleRow key={s.id} s={s} waiting={waiting.has(s.id)} open={openSale === s.id} onToggle={() => setOpenSale((o) => (o === s.id ? null : s.id))} />)}
+      </ul>
+      {showMore(g.rows.length, first)}
+      {g.rows.length < g.sum.sales && (more || g.rows.length <= first) && (day === "all"
+        ? <button type="button" className="rp-more" onClick={() => pickDay(g.day)}>Open {dayLabel(g.day, today)} to see all {g.sum.sales}</button>
+        : <p>Showing the latest {g.rows.length} of {plural(g.sum.sales)}. The totals count all of them.</p>)}
+    </>
+  );
+  const eventList = (
+    <>
+      {row("all", "All events", "Every event together", r.all, " all")}
+      {evRows.map((e) => row(e.id, e.name, e.closedAt ? dateMY(e.startedAt) : `Open since ${dateMY(e.startedAt)}`, e))}
+      {row("shop", "Shop counter", "Sold with no event open", r.shop)}
+    </>
+  );
+  const TABS = [["sales", "Sales"], ["items", "Items sold"], ...(narrow ? [["events", "Events"]] : [])] as Array<["sales" | "items" | "events", string]>;
   return (
     <div className="rp">
       {bad.length > 0 && (
@@ -150,48 +205,58 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
       )}
       <div className="days rp-days">
         <div className="daychips" role="group" aria-label="Choose a day">
-          <button type="button" className="daychip" aria-pressed={day === "all"} onClick={() => setDay("all")}><b>All days</b><small>{money(allDays)}</small></button>
-          {chips.map((d) => <button key={d.day} type="button" className="daychip" aria-pressed={day === d.day} onClick={() => setDay(d.day)}><b>{dayLabel(d.day, today)}</b><small>{money(d.total)}</small></button>)}
+          <button type="button" className="daychip" aria-pressed={day === "all"} onClick={() => pickDay("all")}><b>All days</b><small>{money(allDays)}</small></button>
+          {chips.map((d) => <button key={d.day} type="button" className="daychip" aria-pressed={day === d.day} onClick={() => pickDay(d.day)}><b>{dayLabel(d.day, today)}</b><small>{money(d.total)}</small></button>)}
         </div>
-        <label className="daypick"><span>Pick a date</span><input type="date" value={day === "all" ? "" : day} max={today} min={dayKeyMY(Date.now() - 89 * DAY)} onChange={(e) => setDay(e.target.value || "all")} /></label>
+        <label className="daypick"><span>Pick a date</span><input type="date" value={day === "all" ? "" : day} max={today} min={dayKeyMY(Date.now() - 89 * DAY)} onChange={(e) => pickDay(e.target.value || "all")} /></label>
       </div>
       {state === "offline" && <p className="daynote" role="status">No connection. This shows only the sales made on this device.</p>}
       {state === "error" && <p className="daynote" role="alert">{msg}</p>}
       <div className="rp-g" aria-busy={loading}>
-        <div className="rp-c">
-          <section className="rp-box o1">
-            <h2>Sales by event</h2>
-            {row("all", "All events", "Every event together", r.all, " all")}
-            {evRows.map((e) => row(e.id, e.name, e.closedAt ? dateMY(e.startedAt) : `Open since ${dateMY(e.startedAt)}`, e))}
-            {row("shop", "Shop counter", "Sold with no event open", r.shop)}
-          </section>
-          <section className="rp-box o4">
-            <h2>Sales</h2>
-            {r.sales.length === 0 ? <p>{loading ? "Loading..." : "No sales here yet."}</p> : (
-              <ul className="rs">
-                {r.sales.map((s) => <SaleRow key={s.id} s={s} withDate={day === "all"} waiting={waiting.has(s.id)} open={openSale === s.id} onToggle={() => setOpenSale((o) => (o === s.id ? null : s.id))} />)}
-              </ul>
-            )}
-            {r.count > r.sales.length && <p>Showing the latest {r.sales.length} of {r.count} sales. The totals count all of them.</p>}
-          </section>
-        </div>
-        <div className="rp-c">
-          <section className="rp-box o2">
-            <div className="rp-h"><h2>{title}<small>{day === "all" ? "All days" : dayLabel(day, today)}</small></h2><strong>{money(r.total)}</strong></div>
+        <div className="rp-l">
+          <section className="rp-box">
+            <div className="rp-h"><h2>{title}<small>{day === "all" ? "All days" : dayLabel(day, today)}{loading ? "" : ` · ${plural(r.count)}`}</small></h2><strong>{money(r.total)}</strong></div>
             {day === "all" && <div className="rp-today"><span>Today</span><b>{money(r.days.find((d) => d.day === today)?.total ?? 0)}</b></div>}
-            <div className="rp-pay">
-              {(["tng", "cash", "bank_transfer"] as const).map((m) => <div key={m}><small>{MNAME[m]}</small><b>{money(r.pay[m] ?? 0)}</b></div>)}
+            <div className="rp-pay" role="group" aria-label="Show sales by payment type">
+              {[...pay].map(([m, t]) => {
+                const Icon = PAY_ICON[m] ?? Landmark;
+                return (
+                  <button key={m} type="button" aria-pressed={method === m} onClick={() => { setMethod((x) => (x === m ? null : m)); setTab("sales"); fresh(); }}>
+                    <small><Icon aria-hidden />{methodName(m)}</small><b>{money(t.total)}</b><small>{loading ? "" : plural(t.sales)}</small>
+                  </button>
+                );
+              })}
             </div>
           </section>
-          <section className="rp-box o3">
-            <h2>Items sold</h2>
-            {r.items.length === 0 ? <p>{loading ? "Loading..." : "Nothing sold here yet."}</p> : (
-              <ul className="rp-it">{r.items.map((i) => <li key={i.name}><b>{i.qty}</b><span>{i.name}</span><b>{rmBig(i.amount)}</b></li>)}
-                {r.discount > 0 && <li><b /><span>Discounts given</span><b>−{rmBig(r.discount)}</b></li>}
-              </ul>
-            )}
-          </section>
+          {!narrow && <section className="rp-box"><h2>Sales by event</h2>{eventList}</section>}
         </div>
+        <section className="rp-box rp-p">
+          <div className="rp-tabs" role="group" aria-label="Choose what to list">
+            {TABS.map(([id, label]) => <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setMethod(null); setMore(false); }}>{label}</button>)}
+          </div>
+          <div className="rp-list">
+            {tab === "sales" && method && <div className="rp-only"><span>{methodName(method)} only</span><button type="button" onClick={() => { setMethod(null); fresh(); }}>Show all</button></div>}
+            {tab === "events" && eventList}
+            {tab === "items" && (r.items.length === 0 ? <p>{loading ? "Loading..." : "Nothing sold here yet."}</p> : (
+              <>
+                <ul className="rp-it">{(more ? r.items : r.items.slice(0, FIRST)).map((i) => <li key={i.name}><b>{i.qty}</b><span>{i.name}</span><b>{rmBig(i.amount)}</b></li>)}</ul>
+                {showMore(r.items.length, FIRST)}
+                {r.discount > 0 && <ul className="rp-it"><li><b /><span>Discounts given</span><b>−{rmBig(r.discount)}</b></li></ul>}
+              </>
+            ))}
+            {tab === "sales" && (groups.length === 0 ? <p>{loading ? "Loading..." : method ? `No ${methodName(method)} sales here.` : "No sales here yet."}</p>
+              : day !== "all" ? saleRows(groups[0])
+              : groups.map((g) => (
+                <div key={g.day} className={`rp-day${opened === g.day ? " open" : ""}`}>
+                  <button type="button" aria-expanded={opened === g.day} onClick={() => { setOpenDay(opened === g.day ? null : g.day); setMore(false); setOpenSale(null); }}>
+                    <b>{dayLabel(g.day, today)}</b><strong>{rmBig(g.sum.total)}</strong><ChevronDown aria-hidden />
+                    <small>{plural(g.sum.sales)}{method ? "" : Object.entries(g.pay).sort(([a], [b]) => a.localeCompare(b)).map(([m, t]) => ` · ${methodName(m)} ${t.total.toFixed(2)}`).join("")}</small>
+                  </button>
+                  {opened === g.day && saleRows(g)}
+                </div>
+              )))}
+          </div>
+        </section>
       </div>
     </div>
   );
