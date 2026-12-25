@@ -45,6 +45,10 @@ import type { PictureData } from "@/lib/image-manifest";
 import type { TextareaFieldConfig, SelectFieldConfig } from "@/lib/config-fields";
 import { customKey, CUSTOM_TEXT_SUFFIX } from "@/lib/custom-text";
 import { scrollToFirstEmpty } from "@/lib/scroll-to-first-empty";
+import { hashConfigurationData } from "@/lib/config-hash";
+import { saveClickerShot } from "@/components/store/clicker-3d/clicker-shots";
+import { toyChoice, toyFor } from "@/components/store/clicker-3d/toy-for";
+import { ToyStage, type ToyStageHandle } from "@/components/store/clicker-3d/toy-stage";
 import type { PosAddToOrderLine } from "@/components/store/product-detail";
 
 // ============================================================================
@@ -180,6 +184,11 @@ export function SimpleProductView({
   const handleFirstMissingOptionChange = useCallback((name: string | null) => {
     setFirstMissingOptionName(name);
   }, []);
+
+  // Some toys have a 3D model that follows the options. Not in the admin POS.
+  const toy = hasVariants || onAddToOrder ? null : toyFor(product.id);
+  const toyStage = useRef<ToyStageHandle>(null);
+  const choice = useMemo(() => toyChoice(fields, values), [fields, values]);
 
   // Hover wins over click for display (same rule as stocked PDP).
   const displayedHydrated = hoveredHydrated ?? selectedHydrated;
@@ -383,6 +392,8 @@ export function SimpleProductView({
         configurationData: configData,
       });
     } else {
+      const shot = toyStage.current?.snapshot();
+      if (shot) saveClickerShot(`${product.id}::${hashConfigurationData(configData)}`, shot);
       addItem({ productId: product.id, configurationData: configData });
       setDrawerOpen(true);
     }
@@ -427,13 +438,55 @@ export function SimpleProductView({
     return product.pictures;
   }, [hasVariants, displayedHydrated, variantPictures, product.pictures]);
 
+  const description = product.descriptionHtml ? (
+    <DescriptionDisplay html={product.descriptionHtml} />
+  ) : (
+    <p className="text-base leading-relaxed" style={{ color: "#374151" }}>
+      {product.description}
+    </p>
+  );
+
+  const materialCard = (
+    <div
+      className="rounded-3xl p-5 sm:p-6"
+      style={{
+        background: "#ffffff",
+        border: `2.5px solid ${BRAND.ink}10`,
+        boxShadow: `0 4px 0 ${BRAND.ink}0a, 0 12px 24px ${BRAND.ink}06`,
+      }}
+    >
+      <div className="flex items-center gap-2 mb-4">
+        <span
+          className="w-1.5 h-6 rounded-full shrink-0"
+          style={{ backgroundColor: BRAND.purple }}
+          aria-hidden="true"
+        />
+        <h2
+          className="font-[var(--font-heading)] text-lg font-bold uppercase tracking-wide"
+          style={{ color: BRAND.ink }}
+        >
+          Material &amp; Craft
+        </h2>
+      </div>
+      <p className="text-sm font-semibold mb-1.5" style={{ color: BRAND.ink }}>
+        Material:{" "}
+        <span className="font-normal text-zinc-600">{material}</span>
+      </p>
+      <p className="text-sm leading-relaxed" style={{ color: "#374151" }}>
+        Every product is made to order in our Kuala Lumpur Ninja Hideout! We inspect every item before we ship each product straight to your door!
+      </p>
+      <PdpProductCare />
+      <PdpColourNote />
+    </div>
+  );
+
   return (
     <div className="min-h-screen" style={{ backgroundColor: BRAND.cream }}>
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6 md:py-10">
+      <div className={`max-w-6xl mx-auto px-4 sm:px-6 ${toy ? "pb-6 pt-3" : "py-6"} md:py-10`}>
         {product.category ? (
           <a
             href={`/shop?category=${encodeURIComponent(product.category.slug)}`}
-            className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] mb-5 transition-opacity hover:opacity-70 cursor-pointer"
+            className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.18em] transition-opacity hover:opacity-70 cursor-pointer ${toy ? "mb-3 lg:mb-5" : "mb-5"}`}
             style={{ color: BRAND.purple }}
           >
             <span aria-hidden="true">←</span>
@@ -441,8 +494,25 @@ export function SimpleProductView({
           </a>
         ) : null}
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-12 items-start">
-          {/* LEFT: Gallery */}
+        {/* With a 3D model this is one column on phones, so the model can stay in view while the options scroll. */}
+        <div className={toy ? "flex flex-col gap-5 lg:grid lg:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] lg:items-start lg:gap-10" : "grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-12 items-start"}>
+          {/* LEFT: 3D model or gallery */}
+          {toy ? (
+            <div className="sticky top-7 z-20 -mx-4 sm:-mx-6 lg:top-24 lg:mx-0">
+              <ToyStage
+                ref={toyStage}
+                toy={toy}
+                name={product.name}
+                choice={choice}
+                fallback={
+                  product.images[0] ? (
+                    // eslint-disable-next-line @next/next/no-img-element -- small stand-in while the 3D loads
+                    <img src={product.pictures?.[0]?.fallbackSrc ?? product.images[0]} alt="" className="h-full max-w-full rounded-xl object-contain" />
+                  ) : null
+                }
+              />
+            </div>
+          ) : (
           <div className="min-w-0 lg:sticky lg:top-24">
             <div
               className="rounded-3xl overflow-hidden p-4"
@@ -476,11 +546,12 @@ export function SimpleProductView({
               <span>Secure checkout via PayPal. Made in Kuala Lumpur.</span>
             </div>
           </div>
+          )}
 
           {/* RIGHT: Info + form */}
           <div className="flex flex-col gap-5 min-w-0">
             <div
-              className="rounded-3xl p-5 sm:p-6"
+              className={toy ? "flex items-center justify-between gap-4 rounded-3xl p-4 [&>div]:mb-0 [&>div]:shrink-0 [&>div]:whitespace-nowrap lg:block lg:p-6" : "rounded-3xl p-5 sm:p-6"}
               style={{
                 background: "#ffffff",
                 border: `2.5px solid ${BRAND.ink}12`,
@@ -488,7 +559,7 @@ export function SimpleProductView({
               }}
             >
               <h1
-                className="font-[var(--font-heading)] text-2xl sm:text-3xl md:text-4xl leading-tight mb-3"
+                className={`font-[var(--font-heading)] leading-tight ${toy ? "text-xl lg:mb-3 lg:text-4xl" : "text-2xl sm:text-3xl md:text-4xl mb-3"}`}
                 style={{ color: BRAND.ink }}
               >
                 {product.name}
@@ -581,13 +652,7 @@ export function SimpleProductView({
                 </div>
               )}
 
-              {product.descriptionHtml ? (
-                <DescriptionDisplay html={product.descriptionHtml} />
-              ) : (
-                <p className="text-base leading-relaxed" style={{ color: "#374151" }}>
-                  {product.description}
-                </p>
-              )}
+              {toy ? null : description}
             </div>
 
             {/* Admin-content blocks (textarea fields) — rendered above inputs so
@@ -766,41 +831,23 @@ export function SimpleProductView({
               </p>
             </div>
 
-            {/* Material + craft */}
-            <div
-              className="rounded-3xl p-5 sm:p-6"
-              style={{
-                background: "#ffffff",
-                border: `2.5px solid ${BRAND.ink}10`,
-                boxShadow: `0 4px 0 ${BRAND.ink}0a, 0 12px 24px ${BRAND.ink}06`,
-              }}
-            >
-              <div className="flex items-center gap-2 mb-4">
-                <span
-                  className="w-1.5 h-6 rounded-full shrink-0"
-                  style={{ backgroundColor: BRAND.purple }}
-                  aria-hidden="true"
-                />
-                <h2
-                  className="font-[var(--font-heading)] text-lg font-bold uppercase tracking-wide"
-                  style={{ color: BRAND.ink }}
-                >
-                  Material &amp; Craft
-                </h2>
-              </div>
-              <p className="text-sm font-semibold mb-1.5" style={{ color: BRAND.ink }}>
-                Material:{" "}
-                <span className="font-normal text-zinc-600">{material}</span>
-              </p>
-              <p className="text-sm leading-relaxed" style={{ color: "#374151" }}>
-                Every product is made to order in our Kuala Lumpur Ninja Hideout! We inspect every item before we ship each product straight to your door!
-              </p>
-              <PdpProductCare />
-              <PdpColourNote />
-            </div>
+            {toy ? null : materialCard}
           </div>
         </div>
       </div>
+
+      {/* With a 3D model the photos and the story come after the options, and slide over the model on phones. */}
+      {toy ? (
+        <div className="relative z-30 mx-auto grid max-w-6xl gap-6 px-4 pb-10 sm:px-6 lg:grid-cols-2 lg:gap-12" style={{ backgroundColor: BRAND.cream }}>
+          <div className="min-w-0">
+            <ProductGallery belowFold images={galleryImages} pictures={galleryPictures} alt={product.name} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-5">
+            {description}
+            {materialCard}
+          </div>
+        </div>
+      ) : null}
 
       {/* Sticky mobile CTA */}
       <div
