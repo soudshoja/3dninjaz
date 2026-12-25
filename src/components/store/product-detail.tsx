@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useMemo, useState, useCallback } from "react";
 import { ShoppingBag } from "lucide-react";
@@ -12,13 +13,22 @@ import { WishlistButton } from "@/components/store/wishlist-button";
 import { RatingBadge } from "@/components/store/rating-badge";
 import type { HydratedOption, HydratedVariant } from "@/lib/variants";
 import type { PictureData } from "@/lib/image-manifest";
-import { ConfigurableProductView } from "@/components/store/configurable-product-view";
-import { ClickerBuilder, canBuildIn3D } from "@/components/store/clicker-3d/clicker-builder";
-import { SimpleProductView } from "@/components/store/simple-product-view";
+import { canBuildIn3D } from "@/components/store/clicker-3d/can-build";
 import { DescriptionDisplay } from "@/components/store/description-display";
 import { PdpProductCare, PdpColourNote } from "@/components/store/pdp-info-blocks";
 import type { PublicConfigField } from "@/lib/configurable-product-data";
 import { useCartStore } from "@/stores/cart-store";
+
+// A product uses one of these pages, so its visitors download only that one.
+const ConfigurableProductView = dynamic(() =>
+  import("@/components/store/configurable-product-view").then((m) => m.ConfigurableProductView),
+);
+const ClickerBuilder = dynamic(() =>
+  import("@/components/store/clicker-3d/clicker-builder").then((m) => m.ClickerBuilder),
+);
+const SimpleProductView = dynamic(() =>
+  import("@/components/store/simple-product-view").then((m) => m.SimpleProductView),
+);
 
 /**
  * Line shape passed to onAddToOrder when admin clicks "Add to order" in POS.

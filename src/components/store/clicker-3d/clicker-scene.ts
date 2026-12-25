@@ -27,8 +27,6 @@ export type ClickerScene = {
 const MAX_KEYS = 24;
 /** More pixels than this look no better and cost a lot. */
 const MAX_PIXELS = 1_500_000;
-/** Longer names are turned further away, so they still fill the stage. */
-const homeAzimuth = (count: number) => -Math.min(0.34 + count * 0.05, 0.84);
 const HOME_POLAR = 0.82;
 
 type Key = {
@@ -199,10 +197,17 @@ export function createClickerScene(
   const up = new THREE.Vector3();
   const back = new THREE.Vector3();
 
+  /** Turns the clicker to the angle at which it fills the stage best, wide or narrow. */
   function homeCamera() {
-    camera.position
-      .setFromSphericalCoords(distance || 200, HOME_POLAR, homeAzimuth(keys.length))
-      .add(controls.target);
+    let best = Infinity;
+    let angle = 0;
+    for (let a = -0.3; a > -0.9; a -= 0.06) {
+      camera.position.setFromSphericalCoords(200, HOME_POLAR, a).add(controls.target);
+      camera.lookAt(controls.target);
+      const d = fitDistance();
+      if (d < best) [best, angle] = [d, a];
+    }
+    camera.position.setFromSphericalCoords(best, HOME_POLAR, angle).add(controls.target);
     controls.update();
   }
 
@@ -370,6 +375,7 @@ export function createClickerScene(
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    if (!turned) homeCamera();
     placeCamera(true);
     renderer.render(scene, camera);
     wake();
