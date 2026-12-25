@@ -48,7 +48,7 @@ export type CounterReport = {
   /** Each event's takings for the chosen day. */
   events: Array<{ id: string; name: string; startedAt: string; closedAt: string | null } & Tally>;
   /** Days with sales for the chosen event, newest first. */
-  days: Array<{ day: string } & Tally>;
+  days: Array<{ day: string; pay: Record<string, Tally> } & Tally>;
   total: number;
   count: number;
   /** Takings by payment method. */
