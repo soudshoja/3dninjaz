@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Product page for a square, letters-only keyboard clicker, built around a 3D
+ * Product page for a square or round, letters-only keyboard clicker, built around a 3D
  * preview. It writes the same `values` as ConfiguratorForm and uses the same
  * summary, so the bag, checkout, orders and production are unchanged.
  */
@@ -33,10 +33,10 @@ const SAMPLE = "NINJA";
 /** Colours the builder opens with: base, keycap, letter. */
 const START = [BRAND.purple, "#FFFFFF", "#EC008C"];
 
-/** The 3D page covers square clickers made of letters and three colours only. */
+/** The 3D page covers clickers made of letters and three colours only. */
 export function canBuildIn3D(props: ConfigurableProductViewProps): boolean {
   const { product, fields, onAddToOrder } = props;
-  if (onAddToOrder || product.productType !== "keychain" || (product.keychainShape ?? "square") !== "square") return false;
+  if (onAddToOrder || product.productType !== "keychain") return false;
   const names = fields.filter((f) => f.fieldType === "text" || f.fieldType === "keycapseq");
   const colours = fields.filter((f) => f.fieldType === "colour");
   if (names.length !== 1 || colours.length !== 3 || fields.length !== 4) return false;
@@ -66,9 +66,16 @@ export function ClickerBuilder({
   const nameConfig = nameField.config as TextFieldConfig & KeycapSeqConfig;
   const maxKeys = maxUnitCount ?? (isSequence ? nameConfig.maxSlots : nameConfig.maxLength) ?? 8;
 
-  const [values, setValues] = useState<Record<string, string>>(() =>
-    Object.fromEntries(parts.map((f, i) => [f.id, nearest(f.resolvedColours ?? [], START[i])?.id ?? ""])),
-  );
+  const shape = product.keychainShape === "round" ? "round" : "square";
+
+  const [values, setValues] = useState<Record<string, string>>(() => {
+    const first = parts.map((f, i) => nearest(f.resolvedColours ?? [], START[i]) as Colour);
+    // With few colours to pick from, the letter could match its key: take the clearest one.
+    if (contrast(first[1].hex, first[2].hex) < 2) {
+      first[2] = [...(parts[2].resolvedColours ?? [])].sort((a, b) => contrast(b.hex, first[1].hex) - contrast(a.hex, first[1].hex))[0];
+    }
+    return Object.fromEntries(parts.map((f, i) => [f.id, first[i].id]));
+  });
   const [part, setPart] = useState(0);
   const [sound, setSound] = useState(true);
   const stage = useRef<ClickerStageHandle>(null);
@@ -170,12 +177,14 @@ export function ClickerBuilder({
             <div className="absolute inset-x-0 bottom-14 top-8 lg:inset-0">
               <ClickerStage
                 ref={stage}
+                shape={shape}
                 text={name || SAMPLE}
                 colours={colours}
                 sound={sound}
                 fallback={
                   <KeychainPreview
                     text={name}
+                    shape={shape}
                     baseHex={base.hex}
                     clickerHex={cap.hex}
                     letterHex={letter.hex}

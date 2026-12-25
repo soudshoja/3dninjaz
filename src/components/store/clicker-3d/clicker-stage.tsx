@@ -2,6 +2,7 @@
 
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { ClickerColours, ClickerScene } from "./clicker-scene";
+import type { ClickerShape, Glyphs } from "./clicker-shapes";
 import { playClick } from "./click-sound";
 
 export type ClickerStageHandle = Pick<ClickerScene, "separate" | "resetView" | "snapshot">;
@@ -9,12 +10,14 @@ export type ClickerStageHandle = Pick<ClickerScene, "separate" | "resetView" | "
 /** Loads Three.js only when this is on the page. Shows `fallback` if 3D cannot run. */
 export function ClickerStage({
   ref,
+  shape,
   text,
   colours,
   sound,
   fallback,
 }: {
   ref?: Ref<ClickerStageHandle>;
+  shape: ClickerShape;
   text: string;
   colours: ClickerColours;
   sound: boolean;
@@ -28,10 +31,21 @@ export function ClickerStage({
 
   useEffect(() => {
     let gone = false;
-    import("./clicker-scene")
-      .then(({ createClickerScene }) => {
+    // Wait for a quiet moment, so the page itself comes up first.
+    const quiet = new Promise<void>((done) => {
+      if ("requestIdleCallback" in window) window.requestIdleCallback(() => done(), { timeout: 1500 });
+      else setTimeout(done, 200);
+    });
+    quiet
+      .then(() => Promise.all([
+        import("./clicker-scene"),
+        shape === "round" ? import("./glyphs-round.json") : import("./glyphs.json"),
+      ]))
+      .then(([{ createClickerScene }, glyphs]) => {
         if (gone || !canvasRef.current) return;
         sceneRef.current = createClickerScene(canvasRef.current, {
+          shape,
+          glyphs: glyphs.default as unknown as Glyphs,
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
           onPress: () => soundRef.current && playClick(),
         });
@@ -43,7 +57,7 @@ export function ClickerStage({
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
-  }, []);
+  }, [shape]);
 
   const { base, cap, letter } = colours;
   useEffect(() => sceneRef.current?.setColours({ base, cap, letter }), [state, base, cap, letter]);
