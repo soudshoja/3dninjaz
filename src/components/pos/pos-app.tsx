@@ -14,6 +14,7 @@ import { dateMY, dayKeyMY, lineTotal, MNAME, orderNo, phoneMsisdn, rm, rmBig, ti
 import { allSales, deleteSale, getMeta, putSale, setMeta, type EventOp, type EventRow, type SaleLine, type StoredSale, type TillSession } from "./queue";
 
 type Method = StoredSale["method"];
+type Sum = { total: number; sales: number };
 type TodayRow = { id: string; no: string; total: number; method: string | null; items: number; at: string };
 
 const METHODS: { id: Method; label: string; sub: string; Icon: typeof QrCode }[] = [
@@ -100,6 +101,8 @@ export function PosApp() {
   const [events, setEvents] = useState<EventRow[]>([]);
   const [sheet, setSheet] = useState<null | { kind: "ticket" } | { kind: "custom" } | { kind: "event" } | { kind: "install" } | { kind: "qr" } | { kind: "pay"; method: Method; cash: string } | { kind: "done"; id: string; phone: string; cc: string }>(null);
   const [today, setToday] = useState<TodayRow[]>([]);
+  /** Shop counter only: every sale up to now, from the store. */
+  const [storeToDate, setStoreToDate] = useState<Sum | null>(null);
   // iPad and wider: pictures on the left, sale and payment on the right, no pop-ups.
   const [wide, setWide] = useState(false);
   useEffect(() => {
@@ -350,25 +353,36 @@ export function PosApp() {
     try {
       const r = await call("/api/pos/today" + (eventId ? `?event=${eventId}` : ""), { cache: "no-store", credentials: "same-origin" });
       if (r.status === 401) { setAuth("login"); return; }
-      const j = (await r.json()) as { ok: boolean; sales?: TodayRow[] };
+      const j = (await r.json()) as { ok: boolean; sales?: TodayRow[]; toDate?: Sum | null };
       // The till may have switched event while this was on its way: drop the old answer.
-      if (j.ok && j.sales && todayFor.current === eventId) setToday(j.sales);
+      if (j.ok && j.sales && todayFor.current === eventId) { setToday(j.sales); setStoreToDate(j.toDate ?? null); }
     } catch { /* offline: local sales only */ }
   }, [eventId]);
-  useEffect(() => { setToday([]); }, [eventId]);
+  useEffect(() => { setToday([]); setStoreToDate(null); }, [eventId]);
   // An event shows its running total on the counter too, so it loads on every screen.
   const syncedCount = sales.filter((s) => s.status === "synced").length;
   useEffect(() => { if (auth === "ready") void loadToday(); }, [auth, loadToday, eventId, syncedCount]);
 
+  const dayNow = dayKeyMY(Date.now());
   const todayRows = useMemo(() => {
     const seen = new Set(today.map((t) => t.id));
-    const dayNow = dayKeyMY(Date.now());
     const local: TodayRow[] = sales
       .filter((s) => !seen.has(s.id) && s.status !== "failed" && (eventId ? s.eventId === eventId : dayKeyMY(s.at) === dayNow))
       .map((s) => ({ id: s.id, no: orderNo(s.id), total: s.total, method: s.method, items: s.lines.reduce((n, l) => n + l.qty, 0), at: new Date(s.at).toISOString() }));
     return [...today, ...local].sort((a, b) => b.at.localeCompare(a.at));
-  }, [today, sales, eventId]);
-  const takings = todayRows.reduce((n, r) => n + r.total, 0);
+  }, [today, sales, eventId, dayNow]);
+  const sumOf = (rows: TodayRow[]): Sum => ({ total: rows.reduce((n, r) => n + r.total, 0), sales: rows.length });
+  const daySum = sumOf(todayRows.filter((r) => dayKeyMY(r.at) === dayNow));
+  // To date: an event's rows cover all its days. The shop counter adds what the store has not counted yet.
+  // Null when the shop counter has no answer from the store: better no total than a wrong one.
+  const toDate: Sum | null = (() => {
+    if (eventId) return sumOf(todayRows);
+    if (!storeToDate) return null;
+    const seen = new Set(today.map((t) => t.id));
+    const extra = sales.filter((s) => !seen.has(s.id) && (s.status === "queued" || (s.status === "synced" && dayKeyMY(s.at) === dayNow)));
+    return { total: storeToDate.total + extra.reduce((n, s) => n + s.total, 0), sales: storeToDate.sales + extra.length };
+  })();
+  const nSales = (n: number) => `${n} ${n === 1 ? "sale" : "sales"}`;
 
   /* ---------- open, switch and end an event ---------- */
   async function queueEventOp(op: EventOp) {
@@ -550,7 +564,10 @@ export function PosApp() {
               <span><b>{session.mode === "event" ? session.name : "Shop counter"}</b><small>{weekdayMY(Date.now())}</small></span>
               <ChevronDown aria-hidden />
             </button>
-            <div className="wt-sum"><small>{eventId ? "This event" : "Today"} · {todayRows.length} {todayRows.length === 1 ? "sale" : "sales"}</small><strong>{rmBig(takings)}</strong></div>
+            <div className="wt-sums">
+              <div className="wt-sum"><small>Today<span> · {nSales(daySum.sales)}</span></small><strong>{rmBig(daySum.total)}</strong></div>
+              {toDate && <div className="wt-sum all"><small>To date<span> · {nSales(toDate.sales)}</span></small><strong>{rmBig(toDate.total)}</strong></div>}
+            </div>
             {waiting || failed ? (
               <button type="button" className={`syncpill${failed ? " warn" : ""}`} onClick={() => { if (failed) setScreen("today"); else void sync(); }}>{failed ? `${failed} to fix` : `${waiting} waiting`}</button>
             ) : null}
@@ -607,7 +624,7 @@ export function PosApp() {
                 <b>{session.mode === "event" ? session.name : "Shop counter"}</b>
                 <small>{session.mode === "event" ? (session.place ? session.place + " · " : "") + "since " + dateMY(session.startedAt) : "Not counted under an event"}</small>
               </span>
-              {eventId ? <span className="evt"><small>{todayRows.length} {todayRows.length === 1 ? "sale" : "sales"}</small><strong>{rm(takings)}</strong></span> : <span className="evt"><small>Tap to open one</small></span>}
+              {eventId ? <span className="evt"><small>Today</small><strong>{rmBig(daySum.total)}</strong><small>To date <b>{rmBig(toDate?.total ?? 0)}</b></small></span> : <span className="evt"><small>Tap to open one</small></span>}
               <ChevronRight aria-hidden className="evc" />
             </button>
           )}
@@ -671,7 +688,7 @@ export function PosApp() {
           )}
           {sheet.kind === "install" && <InstallSheet isIos={isIos} onClose={() => setSheet(null)} />}
           {sheet.kind === "event" && (
-            <EventSheet session={session} rows={todayRows} takings={takings} waiting={waiting} online={online}
+            <EventSheet session={session} rows={todayRows} daySum={daySum} waiting={waiting} online={online}
               onSignOut={async () => { setSheet(null); await authClient.signOut(); setAuth("login"); }}
               onInstall={canInstall ? async () => { if (!(await promptInstall())) setSheet({ kind: "install" }); } : null}
               onClose={() => setSheet(null)} onSwitch={() => openSession(null)} onEnd={endEvent} onTotals={() => { setSheet(null); setScreen("today"); }} />
@@ -1117,7 +1134,7 @@ function OpenTill({ events, online, waiting, canInstall, isIos, promptInstall, o
   );
 }
 
-function EventSheet({ session, rows, takings, waiting, online, onSignOut, onInstall, onClose, onSwitch, onEnd, onTotals }: { session: TillSession; rows: TodayRow[]; takings: number; waiting: number; online: boolean; onSignOut: () => void; onInstall: (() => void) | null; onClose: () => void; onSwitch: () => void; onEnd: () => void; onTotals: () => void }) {
+function EventSheet({ session, rows, daySum, waiting, online, onSignOut, onInstall, onClose, onSwitch, onEnd, onTotals }: { session: TillSession; rows: TodayRow[]; daySum: Sum; waiting: number; online: boolean; onSignOut: () => void; onInstall: (() => void) | null; onClose: () => void; onSwitch: () => void; onEnd: () => void; onTotals: () => void }) {
   const [armed, setArmed] = useState(false);
   const cash = rows.filter((r) => r.method === "cash").reduce((n, r) => n + r.total, 0);
   const isEvent = session.mode === "event";
@@ -1128,8 +1145,8 @@ function EventSheet({ session, rows, takings, waiting, online, onSignOut, onInst
         <>
           <p className="ev-sub">{session.place ? session.place + " · " : ""}Started {dateMY(session.startedAt)}, {timeMY(session.startedAt)}</p>
           <div className="kpis ev-k">
-            <div className="kpi"><small>Taken so far</small><strong>{rm(takings)}</strong></div>
-            <div className="kpi"><small>Sales</small><strong>{rows.length}</strong></div>
+            <div className="kpi"><small>Today · {daySum.sales} {daySum.sales === 1 ? "sale" : "sales"}</small><strong>{rmBig(daySum.total)}</strong></div>
+            <div className="kpi"><small>To date · {rows.length} {rows.length === 1 ? "sale" : "sales"}</small><strong>{rmBig(rows.reduce((n, r) => n + r.total, 0))}</strong></div>
             <div className="kpi"><small>Cash in the drawer</small><strong>{rm(cash)}</strong></div>
           </div>
           {!online || waiting ? <p className="ev-note">{waiting ? `${waiting} ${waiting === 1 ? "sale is" : "sales are"} saved on this device and will reach the store when there is signal.` : "Offline. This shows the sales made on this device."}</p> : null}
