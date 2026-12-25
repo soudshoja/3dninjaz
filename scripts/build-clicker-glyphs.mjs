@@ -22,7 +22,7 @@ const capUnits = font.charToGlyph("H").getBoundingBox().y2;
 const r = (n) => Math.round(n * 1000) / 1000;
 
 const out = {};
-for (const ch of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") {
+for (const ch of "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789&") {
   const g = font.charToGlyph(ch);
   const b = g.getBoundingBox();
   const s = Math.min(CAP_HEIGHT_MM / capUnits, MAX_WIDTH_MM / (b.x2 - b.x1));
