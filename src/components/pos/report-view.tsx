@@ -178,6 +178,7 @@ export function ReportView({ sales, events, eventId, online, syncedCount, onLogi
         <div className="rp-c">
           <section className="rp-box o2">
             <div className="rp-h"><h2>{title}<small>{day === "all" ? "All days" : dayLabel(day, today)}</small></h2><strong>{money(r.total)}</strong></div>
+            {day === "all" && <div className="rp-today"><span>Today</span><b>{money(r.days.find((d) => d.day === today)?.total ?? 0)}</b></div>}
             <div className="rp-pay">
               {(["tng", "cash", "bank_transfer"] as const).map((m) => <div key={m}><small>{MNAME[m]}</small><b>{money(r.pay[m] ?? 0)}</b></div>)}
             </div>
