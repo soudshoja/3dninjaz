@@ -24,6 +24,7 @@ export type PriceProduct = {
   productType: string;
   priceTiers: Record<string, number>;
   unitField: string | null;
+  maxUnitCount?: number | null;
 };
 
 export type PriceField = {
@@ -57,6 +58,13 @@ export function priceMadeToOrderLine(
       const v = input[key];
       if (typeof v === "string" && v.length > 0) values[key] = v;
     }
+  }
+
+  // No typed text longer than the pages allow (the field's limit, or the
+  // product's when that is higher).
+  for (const f of fields) {
+    const max = (f.cfg as { maxLength?: number } | null)?.maxLength;
+    if (f.fieldType === "text" && max && (values[f.id]?.length ?? 0) > Math.max(max, product.maxUnitCount ?? 0)) return fail;
   }
 
   const tiers = product.priceTiers;

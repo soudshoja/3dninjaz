@@ -35,6 +35,9 @@ describe("priceMadeToOrderLine", () => {
     const r = priceMadeToOrderLine(keychain, [name, colour], { t: "ALICE", c: "c1" }, colours);
     expect(r).toMatchObject({ ok: true, price: 16, summary: '"ALICE" (5 name) · Black base', unitCount: 5 });
   });
+  it("refuses text longer than the field allows", () => {
+    expect(priceMadeToOrderLine(simple({ "1": 10 }), [name], { t: "A".repeat(10) }, colours).ok).toBe(false);
+  });
   it("refuses a length with no price, a foreign colour, stocked products and no price table", () => {
     expect(priceMadeToOrderLine(keychain, [name], { t: "ABC" }, colours).ok).toBe(false);
     expect(priceMadeToOrderLine(keychain, [name, colour], { t: "A", c: "zz" }, colours).ok).toBe(false);

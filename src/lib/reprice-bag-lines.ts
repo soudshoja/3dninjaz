@@ -26,6 +26,7 @@ export async function repriceBagLines(
         productType: products.productType,
         priceTiers: products.priceTiers,
         unitField: products.unitField,
+        maxUnitCount: products.maxUnitCount,
         isActive: products.isActive,
         soldOut: products.soldOut,
       })
@@ -79,9 +80,17 @@ export async function repriceBagLines(
     if (priced.price > Number(data.computedPrice) + 0.005) {
       return { ok: false, error: `The price of ${product.name} has changed. Please remove it from your bag and add it again.` };
     }
-    data.values = priced.values;
-    data.computedPrice = priced.price;
-    data.computedSummary = priced.summary;
+    // A new object per line, never a write into the browser's one: a crafted
+    // request can point two lines at the same object, and writing into it would
+    // give a dear item the price of a cheap one.
+    line.configurationData = {
+      values: priced.values,
+      computedPrice: priced.price,
+      computedSummary: priced.summary,
+      // Display-only swatch for the order pages.
+      ...(typeof data.baseClickerColor === "string" ? { baseClickerColor: data.baseClickerColor.slice(0, 16) } : {}),
+      ...(typeof data.baseClickerColorName === "string" ? { baseClickerColorName: data.baseClickerColorName.slice(0, 64) } : {}),
+    };
     if (priced.unitCount !== null) unitCounts.set(line, priced.unitCount);
   }
   return { ok: true, unitCounts };
