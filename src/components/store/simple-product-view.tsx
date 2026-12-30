@@ -24,6 +24,7 @@
  * Admin-content textarea fields still render in both branches.
  */
 
+import { isMultiPick, parsePicks, priceMultiPicks, pickTotal, minPicksFor, describePicks } from "@/lib/multi-pick";
 import { useState, useMemo, useCallback, useRef } from "react";
 import Image from "next/image";
 import { ShoppingBag } from "lucide-react";
@@ -121,7 +122,10 @@ function buildSimpleSummary(
       // (Was missed here when configurable-product-view got the same branch.)
       const cfg = f.config as SelectFieldConfig;
       const opt = cfg.options?.find((o) => o.value === v);
-      if (opt?.customInput) {
+      if (isMultiPick(cfg)) {
+        const d = describePicks(parsePicks(v), cfg);
+        if (d) parts.push(`${f.label}: ${d}`);
+      } else if (opt?.customInput) {
         const typed = values[customKey(f.id)] ?? "";
         parts.push(typed ? `${f.label}: "${typed}"` : `${f.label}: ${opt.label}`);
       } else {
@@ -193,6 +197,23 @@ export function SimpleProductView({
   const productSoldOut = product.soldOut === true;
   const soldOut = productSoldOut || (hasVariants && visibleVariants.length === 0);
 
+  // 2026-12-05 multi-pick Select fields: picks priced from the product's price
+  // table by count (own-priced options on top), see src/lib/multi-pick.ts.
+  const multiPickFields = useMemo(
+    () =>
+      fields
+        .filter((f) => f.fieldType === "select" && isMultiPick(f.config as SelectFieldConfig))
+        .map((f) => ({ f, cfg: f.config as SelectFieldConfig, picks: parsePicks(values[f.id]) })),
+    [fields, values],
+  );
+  const multiPickPrice: number | null = useMemo(
+    () => (multiPickFields.length ? priceMultiPicks(multiPickFields, priceTiers) : null),
+    [multiPickFields, priceTiers],
+  );
+  const multiPicksSatisfied = multiPickFields.every(
+    ({ f, cfg, picks }) => pickTotal(picks) >= minPicksFor(cfg, f.required),
+  );
+
   // If any select field has a selected option with a `price` override, use it
   // as the effective price (last one wins if multiple selects have overrides).
   const selectPriceOverride: number | null = useMemo(() => {
@@ -226,9 +247,11 @@ export function SimpleProductView({
   // an admin somehow saved a different shape (defensive).
   // Per-option price override from a select field takes precedence.
   const flatPrice: number | null = useMemo(() => {
+    // Multi-pick fields price the whole line (null until something is picked).
+    if (!hasVariants && multiPickFields.length) return multiPickPrice ?? baseFlatPrice;
     if (selectPriceOverride !== null) return selectPriceOverride;
     return baseFlatPrice;
-  }, [baseFlatPrice, selectPriceOverride]);
+  }, [baseFlatPrice, selectPriceOverride, hasVariants, multiPickFields.length, multiPickPrice]);
 
   // Customer-input fields (everything except admin-content textareas).
   // Hidden when variants are in play — variant-with-fields is a hybrid we
@@ -291,7 +314,7 @@ export function SimpleProductView({
     ? false
     : hasVariants
       ? !soldOut && !!selectedHydrated
-      : flatPrice !== null && requiredFilled && customInputsSatisfied;
+      : flatPrice !== null && requiredFilled && customInputsSatisfied && multiPicksSatisfied;
 
   const addItem = useCartStore((s) => s.addItem);
   const setDrawerOpen = useCartStore((s) => s.setDrawerOpen);
