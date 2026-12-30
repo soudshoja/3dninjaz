@@ -13,19 +13,8 @@ import { validateCoupon, redeemCoupon } from "@/actions/coupons";
 import { autoQuoteShipping } from "@/lib/shipping-auto";
 import { snapshotsToQuoteItems } from "@/lib/shipping-quote-items";
 import { revalidatePath } from "next/cache";
-import type { ConfigurationData, KeycapSeqConfig } from "@/lib/config-fields";
-import {
-  ensureConfigJson,
-  ensureTiers,
-  ensureKeycapSequence,
-  lookupTierPriceBySlotCount,
-  buildKeycapSequenceSummary,
-} from "@/lib/config-fields";
-import { KEYCAP_ICON_BY_ID } from "@/lib/keycap-icons";
-import { productConfigFields } from "@/lib/db/schema";
-import { sanitizeCustomText, customKey, buildConfigSummaryServer } from "@/lib/custom-text";
-import { isMultiPick, rederiveMultiPicks } from "@/lib/multi-pick";
-import type { SelectFieldConfig } from "@/lib/config-fields";
+import type { ConfigurationData } from "@/lib/config-fields";
+import { repriceBagLines } from "@/lib/reprice-bag-lines";
 import { dedupeUnpaidOrders, itemSignature } from "@/lib/order-dedupe";
 import { markDraftsConverted } from "@/lib/checkout-drafts";
 import { sendWhatsAppNotification } from "@/lib/whatsapp/sender";
@@ -268,162 +257,12 @@ export async function createWhatsAppOrder(
     };
   }
 
-  // quick task 260610-kh3 — T-kh3-01: server re-validation of customInput options.
-  // Identical treatment as paypal.ts — WhatsApp orders MUST NOT trust client custom text.
-  // Accounting v2: server-validated unit count per configurable line (cost tiers).
-  const unitCountByLine = new Map<object, number>();
-  if (configurableProductIds.length > 0) {
-    const configFieldRows = await db
-      .select({
-        id: productConfigFields.id,
-        productId: productConfigFields.productId,
-        fieldType: productConfigFields.fieldType,
-        label: productConfigFields.label,
-        required: productConfigFields.required,
-        configJson: productConfigFields.configJson,
-      })
-      .from(productConfigFields)
-      .where(
-        inArray(productConfigFields.productId, configurableProductIds),
-      );
-
-    type SelectFieldMeta = {
-      id: string;
-      label: string;
-      options: Array<{ label: string; value: string; customInput?: boolean; customMaxLength?: number }>;
-      /** 2026-12-05 multi-pick: full config + required flag for server re-derive. */
-      cfg: SelectFieldConfig;
-      required: boolean;
-      multiple: boolean;
-    };
-    const selectFieldsByProduct = new Map<string, SelectFieldMeta[]>();
-    for (const row of configFieldRows) {
-      if (row.fieldType !== "select") continue;
-      try {
-        const cfg = ensureConfigJson("select", row.configJson) as SelectFieldConfig;
-        const existing = selectFieldsByProduct.get(row.productId) ?? [];
-        existing.push({
-          id: row.id,
-          label: row.label,
-          options: cfg.options,
-          cfg,
-          required: Boolean(row.required),
-          multiple: isMultiPick(cfg),
-        });
-        selectFieldsByProduct.set(row.productId, existing);
-      } catch {
-        // Corrupt configJson — skip.
-      }
-    }
-
-    // Phase 25 (25-08) — keycapseq re-derive metadata. WhatsApp/manual orders
-    // MUST NOT trust the client computedPrice for keycapseq lines (T-25-08-01).
-    type KeycapseqFieldMeta = { id: string; label: string; cfg: KeycapSeqConfig };
-    const keycapseqFieldsByProduct = new Map<string, KeycapseqFieldMeta[]>();
-    for (const row of configFieldRows) {
-      if (row.fieldType !== "keycapseq") continue;
-      try {
-        const cfg = ensureConfigJson("keycapseq", row.configJson) as KeycapSeqConfig;
-        const existing = keycapseqFieldsByProduct.get(row.productId) ?? [];
-        existing.push({ id: row.id, label: row.label, cfg });
-        keycapseqFieldsByProduct.set(row.productId, existing);
-      } catch {
-        // Corrupt configJson — skip.
-      }
-    }
-    const iconLabelById: Record<string, string> = Object.fromEntries(
-      Object.entries(KEYCAP_ICON_BY_ID).map(([id, i]) => [id, i.label]),
-    );
-
-    for (const line of configurableInputLines) {
-      if (!line.configurationData) continue;
-      const pid = line.productId ?? "";
-      const selectFields = selectFieldsByProduct.get(pid) ?? [];
-      const values = line.configurationData.values as Record<string, string>;
-
-      for (const sf of selectFields) {
-        const chosenValue = values[sf.id];
-        if (!chosenValue) continue;
-        const opt = sf.options.find((o) => o.value === chosenValue);
-        if (!opt) continue;
-
-        if (opt.customInput) {
-          const raw = values[customKey(sf.id)] ?? "";
-          const sanitized = sanitizeCustomText(raw, opt.customMaxLength ?? 30);
-          if (sanitized.length === 0) {
-            return {
-              ok: false,
-              error: `Please enter the required text for "${opt.label}".`,
-            };
-          }
-          values[customKey(sf.id)] = sanitized;
-        } else {
-          delete values[customKey(sf.id)];
-        }
-      }
-
-      // 2026-12-05 multi-pick Select re-derive: clean picks, enforce the
-      // minimum, and set a server-authoritative price (client price ignored).
-      {
-        const mp = rederiveMultiPicks(
-          values,
-          selectFields,
-          ensureTiers(productById.get(pid)?.priceTiers),
-        );
-        if (mp && !mp.ok) return { ok: false, error: mp.error };
-        if (mp && mp.ok && mp.total > 0) {
-          line.configurationData.computedPrice = mp.price;
-          unitCountByLine.set(line, mp.total);
-        }
-      }
-
-      if (selectFields.length > 0) {
-        const existingParts = (line.configurationData.computedSummary ?? "")
-          .split(" · ")
-          .filter((p) =>
-            !selectFields.some((sf) =>
-              p.startsWith(sf.label + ": ") || p.startsWith(sf.label + ":"),
-            ),
-          );
-        line.configurationData.computedSummary = buildConfigSummaryServer(
-          selectFields,
-          values,
-          existingParts,
-        );
-      }
-
-      // Phase 25 (25-08) — keycapseq server re-derive (price + icon-id filter +
-      // slot cap + summary rebuild). Client computedPrice discarded for keycapseq.
-      const keycapseqFields = keycapseqFieldsByProduct.get(pid) ?? [];
-      for (const kf of keycapseqFields) {
-        const cfg = kf.cfg;
-        const slots = ensureKeycapSequence(values[kf.id])
-          .filter((s) => s.t === "L" || cfg.allowedIconIds.includes(s.id)) // drop forged icon ids
-          .slice(0, cfg.maxSlots); // cap oversized sequences (DoS)
-        const slotCount = slots.length;
-        unitCountByLine.set(line, slotCount);
-
-        const tiers = ensureTiers(productById.get(pid)?.priceTiers);
-        const serverPrice = lookupTierPriceBySlotCount(tiers, slotCount);
-        if (serverPrice === null) {
-          return {
-            ok: false,
-            error: `Invalid keychain configuration for "${kf.label}". Please adjust the number of keycaps and try again.`,
-          };
-        }
-        line.configurationData.computedPrice = serverPrice;
-
-        values[kf.id] = slotCount > 0 ? JSON.stringify(slots) : "";
-
-        const seqSummary = buildKeycapSequenceSummary(slots, iconLabelById);
-        const parts = (line.configurationData.computedSummary ?? "").split(" · ");
-        parts[0] = seqSummary;
-        line.configurationData.computedSummary = parts
-          .filter((p) => p.length > 0)
-          .join(" · ");
-      }
-    }
-  }
+  // Security: every made-to-order price, choice and summary is re-derived from
+  // the database. The browser's computedPrice is never charged.
+  const repriced = await repriceBagLines(configurableInputLines);
+  if (!repriced.ok) return { ok: false, error: repriced.error };
+  // Accounting v2: validated unit count per line, for the per-tier unit cost.
+  const unitCountByLine = repriced.unitCounts;
 
   type ConfigSnap = typeof snapshots[0] & {
     configurationData: ConfigurationData | null;

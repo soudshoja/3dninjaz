@@ -19,19 +19,8 @@ import { publicUrl } from "@/lib/public-url";
 import { autoQuoteShipping } from "@/lib/shipping-auto";
 import { snapshotsToQuoteItems } from "@/lib/shipping-quote-items";
 import { revalidatePath } from "next/cache";
-import type { ConfigurationData, KeycapSeqConfig } from "@/lib/config-fields";
-import {
-  ensureConfigJson,
-  ensureTiers,
-  ensureKeycapSequence,
-  lookupTierPriceBySlotCount,
-  buildKeycapSequenceSummary,
-} from "@/lib/config-fields";
-import { KEYCAP_ICON_BY_ID } from "@/lib/keycap-icons";
-import { productConfigFields } from "@/lib/db/schema";
-import { sanitizeCustomText, customKey, buildConfigSummaryServer } from "@/lib/custom-text";
-import { isMultiPick, rederiveMultiPicks } from "@/lib/multi-pick";
-import type { SelectFieldConfig } from "@/lib/config-fields";
+import type { ConfigurationData } from "@/lib/config-fields";
+import { repriceBagLines } from "@/lib/reprice-bag-lines";
 import { dedupeUnpaidOrders } from "@/lib/order-dedupe";
 import { markDraftsConverted } from "@/lib/checkout-drafts";
 
@@ -39,9 +28,8 @@ type BagLineInput = {
   variantId: string;
   quantity: number; // 1..10
   // Phase 19 (19-09) — configurable lines carry configuration snapshot.
-  // Stocked lines omit this field (undefined). The server trusts computedPrice
-  // for configurable items because there is no DB variant to re-verify against;
-  // the price was server-derived at add-to-bag time (D-12).
+  // Stocked lines omit this field (undefined). The server never trusts its
+  // computedPrice: repriceBagLines recomputes it from the database.
   configurationData?: ConfigurationData | null;
   // Phase 19 gap fix — configurable lines also send productId so the order_items
   // snapshot can carry the real product reference (slug looked up server-side).
@@ -302,8 +290,7 @@ export async function createPayPalOrder(
   });
 
   // Phase 19 (19-09) — append configurable line snapshots.
-  // Price is trusted from configurationData.computedPrice (server-derived at
-  // add-to-bag time — no DB variant to re-verify for made-to-order items).
+  // Prices come from repriceBagLines below, never from the browser.
   // Phase 19 gap fix — fetch real productId/slug/name for configurable lines
   // so order_items has true product references (admin printer manifest +
   // "View product" links from order detail).
@@ -337,181 +324,12 @@ export async function createPayPalOrder(
     };
   }
 
-  // quick task 260610-kh3 — T-kh3-01: server re-validation of customInput options.
-  // Re-read select config fields from DB for all configurable products, then
-  // sanitize/enforce required+maxLength on every __custom value before snapshot.
-  // Pricing/SKU/weight resolution is NOT touched (D-4).
-  // Accounting v2: server-validated unit count (keycaps / characters) per
-  // configurable line, used to resolve the per-tier unit cost. Never client-set.
-  const unitCountByLine = new Map<object, number>();
-  if (configurableProductIds.length > 0) {
-    const configFieldRows = await db
-      .select({
-        id: productConfigFields.id,
-        productId: productConfigFields.productId,
-        fieldType: productConfigFields.fieldType,
-        label: productConfigFields.label,
-        required: productConfigFields.required,
-        configJson: productConfigFields.configJson,
-      })
-      .from(productConfigFields)
-      .where(
-        inArray(productConfigFields.productId, configurableProductIds),
-      );
-
-    // Build map: productId -> fieldId -> { label, options }
-    type SelectFieldMeta = {
-      id: string;
-      label: string;
-      options: Array<{ label: string; value: string; customInput?: boolean; customMaxLength?: number }>;
-      /** 2026-12-05 multi-pick: full config + required flag for server re-derive. */
-      cfg: SelectFieldConfig;
-      required: boolean;
-      multiple: boolean;
-    };
-    const selectFieldsByProduct = new Map<string, SelectFieldMeta[]>();
-    for (const row of configFieldRows) {
-      if (row.fieldType !== "select") continue;
-      try {
-        const cfg = ensureConfigJson("select", row.configJson) as SelectFieldConfig;
-        const existing = selectFieldsByProduct.get(row.productId) ?? [];
-        existing.push({
-          id: row.id,
-          label: row.label,
-          options: cfg.options,
-          cfg,
-          required: Boolean(row.required),
-          multiple: isMultiPick(cfg),
-        });
-        selectFieldsByProduct.set(row.productId, existing);
-      } catch {
-        // Corrupt configJson — skip; don't block checkout for unrelated fields.
-      }
-    }
-
-    // Phase 25 (25-08) — keycapseq re-derive metadata. Unlike select, the client
-    // computedPrice is NEVER trusted for keycapseq lines (T-25-08-01).
-    type KeycapseqFieldMeta = { id: string; label: string; cfg: KeycapSeqConfig };
-    const keycapseqFieldsByProduct = new Map<string, KeycapseqFieldMeta[]>();
-    for (const row of configFieldRows) {
-      if (row.fieldType !== "keycapseq") continue;
-      try {
-        const cfg = ensureConfigJson("keycapseq", row.configJson) as KeycapSeqConfig;
-        const existing = keycapseqFieldsByProduct.get(row.productId) ?? [];
-        existing.push({ id: row.id, label: row.label, cfg });
-        keycapseqFieldsByProduct.set(row.productId, existing);
-      } catch {
-        // Corrupt configJson — skip.
-      }
-    }
-    const iconLabelById: Record<string, string> = Object.fromEntries(
-      Object.entries(KEYCAP_ICON_BY_ID).map(([id, i]) => [id, i.label]),
-    );
-
-    // Mutate each configurable line's values in-place.
-    for (const line of configurableInputLines) {
-      if (!line.configurationData) continue;
-      const pid = line.productId ?? "";
-      const selectFields = selectFieldsByProduct.get(pid) ?? [];
-      const values = line.configurationData.values as Record<string, string>;
-
-      for (const sf of selectFields) {
-        const chosenValue = values[sf.id];
-        if (!chosenValue) continue;
-        const opt = sf.options.find((o) => o.value === chosenValue);
-        if (!opt) continue;
-
-        if (opt.customInput) {
-          // Required: read, sanitize, enforce non-empty.
-          const raw = values[customKey(sf.id)] ?? "";
-          const sanitized = sanitizeCustomText(raw, opt.customMaxLength ?? 30);
-          if (sanitized.length === 0) {
-            return {
-              ok: false,
-              error: `Please enter the required text for "${opt.label}".`,
-            };
-          }
-          values[customKey(sf.id)] = sanitized;
-        } else {
-          // Non-flagged option: strip any smuggled __custom value (T-kh3-03).
-          delete values[customKey(sf.id)];
-        }
-      }
-
-      // 2026-12-05 multi-pick Select re-derive: clean picks, enforce the
-      // minimum, and set a server-authoritative price (client price ignored).
-      {
-        const mp = rederiveMultiPicks(
-          values,
-          selectFields,
-          ensureTiers(productById.get(pid)?.priceTiers),
-        );
-        if (mp && !mp.ok) return { ok: false, error: mp.error };
-        if (mp && mp.ok && mp.total > 0) {
-          line.configurationData.computedPrice = mp.price;
-          unitCountByLine.set(line, mp.total);
-        }
-      }
-
-      // Rebuild computedSummary server-side from sanitized values (T-kh3-02).
-      if (selectFields.length > 0) {
-        // Collect non-select parts from the existing client summary by splitting
-        // on " · " and filtering out parts we will rebuild from select fields.
-        // Simpler: re-derive all parts from scratch for select fields; keep the
-        // client summary for non-select fields (text/colour/number) unchanged.
-        const existingParts = (line.configurationData.computedSummary ?? "")
-          .split(" · ")
-          .filter((p) => {
-            // Filter out any part whose label matches a select field we will rebuild.
-            return !selectFields.some((sf) =>
-              p.startsWith(sf.label + ": ") || p.startsWith(sf.label + ":"),
-            );
-          });
-        line.configurationData.computedSummary = buildConfigSummaryServer(
-          selectFields,
-          values,
-          existingParts,
-        );
-      }
-
-      // Phase 25 (25-08) — keycapseq server re-derive. The client snapshots
-      // computedPrice/computedSummary; a hostile client could forge icon ids
-      // (T-25-08-02), inflate/oversend slots for a cheaper tier (T-25-08-01/03),
-      // or tamper the summary. Re-derive everything from the encoded sequence.
-      const keycapseqFields = keycapseqFieldsByProduct.get(pid) ?? [];
-      for (const kf of keycapseqFields) {
-        const cfg = kf.cfg;
-        const slots = ensureKeycapSequence(values[kf.id])
-          .filter((s) => s.t === "L" || cfg.allowedIconIds.includes(s.id)) // drop forged icon ids
-          .slice(0, cfg.maxSlots); // cap oversized sequences (DoS)
-        const slotCount = slots.length;
-        unitCountByLine.set(line, slotCount);
-
-        // Server-authoritative price from the validated slot count — client
-        // computedPrice is discarded for keycapseq (unlike select).
-        const tiers = ensureTiers(productById.get(pid)?.priceTiers);
-        const serverPrice = lookupTierPriceBySlotCount(tiers, slotCount);
-        if (serverPrice === null) {
-          return {
-            ok: false,
-            error: `Invalid keychain configuration for "${kf.label}". Please adjust the number of keycaps and try again.`,
-          };
-        }
-        line.configurationData.computedPrice = serverPrice;
-
-        // Re-persist the sanitized (filtered/capped) sequence, not the raw blob.
-        values[kf.id] = slotCount > 0 ? JSON.stringify(slots) : "";
-
-        // Rebuild the summary: server sequence portion + existing colour tail.
-        const seqSummary = buildKeycapSequenceSummary(slots, iconLabelById);
-        const parts = (line.configurationData.computedSummary ?? "").split(" · ");
-        parts[0] = seqSummary;
-        line.configurationData.computedSummary = parts
-          .filter((p) => p.length > 0)
-          .join(" · ");
-      }
-    }
-  }
+  // Security: every made-to-order price, choice and summary is re-derived from
+  // the database. The browser's computedPrice is never charged.
+  const repriced = await repriceBagLines(configurableInputLines);
+  if (!repriced.ok) return { ok: false, error: repriced.error };
+  // Accounting v2: validated unit count per line, for the per-tier unit cost.
+  const unitCountByLine = repriced.unitCounts;
 
   type ConfigSnap = typeof snapshots[0] & {
     configurationData: ConfigurationData | null;
